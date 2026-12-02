@@ -4,6 +4,7 @@ import {
   type DatasheetDocument,
   extractProductCodes,
   normalizeProductCode,
+  isReservedDatasheet,
   resolvePdfDatasheets,
 
 } from "../_shared/datasheets.ts";
@@ -33,6 +34,19 @@ import {
   redactPrices,
 } from "../_shared/priceGuard.ts";
 import { parseFeatures } from "../_shared/features.ts";
+import {
+  allowedPartCodes,
+  buildPartsContext,
+  detectPartsRequest,
+  fetchParts,
+  findForbiddenParts,
+  machineFromCatalog,
+  machineFromText,
+  mentionedParts,
+  offerableDatasheet,
+  type PartRow,
+  type PartsContext,
+} from "../_shared/parts.ts";
 import { buildProductEvents } from "../_shared/productEvents.ts";
 import {
   detectZoneFromText,
@@ -995,6 +1009,11 @@ serve(async (req) => {
     let priceBlock = '';
     let catalogSkus: Set<string> = new Set();
     let retiredSkus: Set<string> = new Set();
+    let replacements: Map<string, string | null> = new Map();
+    let parts: PartRow[] = [];
+    let partsMentioned: PartRow[] = [];
+    let partsChosen: PartRow[] = [];
+    let partsContext: PartsContext = { block: '', offered: [] };
     let retiredAsked: string[] = [];
     const readProductCodes = (text: string): string[] => strictCodes
       ? mergeKnownCodes(text, extractSocProductCodes(text), catalogSkus)
@@ -1002,7 +1021,8 @@ serve(async (req) => {
     try {
       catalogSkus = await fetchCatalogSkuSet(supabase, workshop_id);
       if (strictCodes) {
-        retiredSkus = await fetchRetiredSkus(supabase, workshop_id);
+        [replacements, parts] = await Promise.all([fetchRetiredSkus(supabase, workshop_id), fetchParts(supabase, workshop_id)]);
+        retiredSkus = new Set(replacements.keys());
         retiredAsked = extractKnownCodes(message_text, retiredSkus);
       }
 
@@ -1025,7 +1045,32 @@ serve(async (req) => {
             `${priceRows.map(formatCatalogRow).join('\n')}\n\n`;
         }
 
-        if (retiredAsked.length > 0) priceBlock = retiredNotice(retiredAsked) + priceBlock;
+        if (retiredAsked.length > 0) priceBlock = retiredNotice(retiredAsked, replacements) + priceBlock;
+
+        // Pumps and accessories: what may be offered is decided here, from data.
+        if (parts.length > 0) {
+          const inboundTexts = [...messages.filter(m => m.direction === 'inbound').map(m => m.text || '').slice(-4), message_text];
+          const inboundText = inboundTexts.join('\n');
+          const pickedOption = selectedMenuOptionText(message_text, lastBotMessageText);
+          partsMentioned = mentionedParts(inboundText, parts);
+          partsChosen = mentionedParts(`${message_text}\n${pickedOption || ''}`, parts);
+          const request = detectPartsRequest(message_text)
+            || (partsChosen.length > 0 ? null : [...inboundTexts].reverse().map(detectPartsRequest).find(Boolean) || null);
+          if (request || partsChosen.length > 0) {
+            const machineCodes = extractKnownCodes(inboundText, catalogSkus);
+            const machineRow = machineCodes.length > 0
+              ? (await fetchCatalogBySkus(supabase, workshop_id, [machineCodes[machineCodes.length - 1]]))[0]
+              : null;
+            partsContext = buildPartsContext({
+              request,
+              parts,
+              mentioned: partsChosen,
+              machine: machineRow ? machineFromCatalog(machineRow) : machineFromText(inboundText),
+            });
+            priceBlock = partsContext.block + priceBlock;
+            console.log('Parts layer:', { request, chosen: partsChosen.map(p => p.code), offered: partsContext.offered.map(p => p.code) });
+          }
+        }
 
         const motorType = mapMotorType(conversationState.motor);
         const waterType = mapWaterType(conversationState.agua);
@@ -1071,8 +1116,8 @@ serve(async (req) => {
     let documentText = '';
     try {
       const rawMatches = await searchKnowledge(supabase, lovableApiKey, workshop_id, retrievalQuery);
-      const currentMatches = retiredSkus.size > 0
-        ? (rawMatches || []).filter(match => extractKnownCodes(`${(match.file_name || '').replace(/\.pdf$/i, '')}\n${match.content || ''}`, retiredSkus).length === 0)
+      const currentMatches = strictCodes
+        ? (rawMatches || []).filter(match => !isReservedDatasheet(match) && extractKnownCodes(`${(match.file_name || '').replace(/\.pdf$/i, '')}\n${match.content || ''}`, retiredSkus).length === 0)
         : rawMatches;
       const knowledgeMatches = hidePrices
         ? (currentMatches || []).map(match => ({ ...match, content: redactPrices(match.content || '') }))
@@ -1744,6 +1789,7 @@ Criterios:${isChatbotOnly ? '' : `
         const currentCodes = [
           ...(selectedMenuProductCode ? [selectedMenuProductCode] : []),
           ...readProductCodes(message_text),
+          ...partsChosen.filter(part => offerableDatasheet(part.code, parts)).map(part => part.code),
         ].filter((code, index, all) => all.findIndex(other => normalizeProductCode(other) === normalizeProductCode(code)) === index);
         const shouldResolve = currentCodes.length > 0 || pdfRequested;
         if (shouldResolve) {
@@ -1775,10 +1821,11 @@ Criterios:${isChatbotOnly ? '' : `
 
           // Several datasheets are allowed when the customer named several models
           // or explicitly requested the fichas (plural) for the last shown list.
+          const partDatasheet = strictCodes ? (code: string) => offerableDatasheet(code, parts) : undefined;
           const historyBudget = pluralPdfRequest ? Math.min(historyDerivedCodes.length, 3) : 1;
           const resolution = codes.length > 0
-            ? await resolvePdfDatasheets(supabase, workshop_id, codes, Math.min(codes.length, 3))
-            : await resolvePdfDatasheets(supabase, workshop_id, historyDerivedCodes, historyBudget);
+            ? await resolvePdfDatasheets(supabase, workshop_id, codes, Math.min(codes.length, 3), partDatasheet)
+            : await resolvePdfDatasheets(supabase, workshop_id, historyDerivedCodes, historyBudget, partDatasheet);
 
           resolvedDatasheets = resolution.documents;
           datasheetAmbiguous = resolution.ambiguous;
@@ -1844,7 +1891,7 @@ Criterios:${isChatbotOnly ? '' : `
       );
 
       datasheetNames = attachments.map(a =>
-        `*${skuByFile.get(a.file_name) || a.file_name.replace(/\.pdf$/i, '').replace(/^\d+[_-]/, '')}*`
+        `*${skuByFile.get(a.file_name) || parts.find(part => part.datasheet_file === a.file_name)?.code || a.file_name.replace(/\.pdf$/i, '').replace(/^\d+[_-]/, '')}*`
       );
     }
 
@@ -1921,8 +1968,8 @@ Criterios:${isChatbotOnly ? '' : `
     // The customer asked for retired equipment and the model offered it anyway.
     if (retiredAsked.length > 0 && (result.replies || []).some(reply => findRetiredOffers(reply, retiredSkus).length > 0)) {
       result.replies = attachments.length > 0
-        ? [retiredReply(retiredAsked), ...(result.replies || []).filter(reply => extractKnownCodes(reply, retiredSkus).length === 0)].slice(0, 3)
-        : [retiredReply(retiredAsked)];
+        ? [retiredReply(retiredAsked, replacements), ...(result.replies || []).filter(reply => extractKnownCodes(reply, retiredSkus).length === 0)].slice(0, 3)
+        : [retiredReply(retiredAsked, replacements)];
       if (!asksForHuman(message_text)) {
         result.should_handoff = false;
         result.intent = 'consulta';
@@ -1930,12 +1977,14 @@ Criterios:${isChatbotOnly ? '' : `
       result.reasoning = `Equipo retirado del catálogo (${retiredAsked.join(', ')}): se informó que ya no se ofrece.`;
     }
 
+    const partCodesAllowed = allowedPartCodes(partsContext.offered, [...partsMentioned, ...partsChosen]);
     const inventedCodesIn = (text: string): string[] => strictCodes
       ? findInventedCodesStrict(text, catalogSkus, {
         documentText,
         retiredSkus,
         customerText: [...messages.filter(m => m.direction === 'inbound').map(m => m.text || ''), message_text].join('\n'),
-      })
+        allowedCodes: partCodesAllowed,
+      }).concat(findForbiddenParts(text, parts, partCodesAllowed, `${documentText}\n${messages.map(m => m.text || '').join('\n')}`))
       : findInventedCodes(text, catalogSkus);
     if (catalogSkus.size > 0 && !catalogDrivenReply) {
       const offending = [...new Set(

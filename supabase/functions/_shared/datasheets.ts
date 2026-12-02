@@ -50,6 +50,12 @@ export function isPdfDocument(doc: { file_type?: string | null; file_name: strin
   return (doc.file_type || '').toLowerCase().includes('pdf') || doc.file_name.toLowerCase().endsWith('.pdf');
 }
 
+// FT-BOMBA-…: pump datasheets, enabled one by one in parts_catalog. Only for
+// callers that pass partDatasheet; anyone else keeps the usual searches.
+export function isReservedDatasheet(doc: { file_name: string }): boolean {
+  return /^FT-BOMBA/i.test(doc.file_name || '');
+}
+
 // Resolve attachments independently from RAG ranking. A SKU can be present in
 // catalogs/Excel guides as well as its original PDF, so the first knowledge
 // match is not necessarily an attachable datasheet.
@@ -58,6 +64,7 @@ export async function resolvePdfDatasheet(
   supabase: any,
   workshopId: string,
   requestedCodes: string[],
+  partDatasheet?: (code: string) => string | null,
 ): Promise<{ document: DatasheetDocument | null; matchedCode: string | null; ambiguous: boolean }> {
   let foundAmbiguousCode = false;
 
@@ -78,9 +85,25 @@ export async function resolvePdfDatasheet(
     // Retired equipment: never fall back to the file name or the text search.
     if (catalogRow?.is_active === false) continue;
 
+    // Pump datasheets are sent only when the parts catalog enables them; the
+    // searches below never reach them (see isReservedDatasheet).
+    const partFile = !catalogRow ? partDatasheet?.(requestedCode) : null;
+    if (partFile) {
+      const { data: partDocument } = await supabase
+        .from('bot_documents')
+        .select('id, file_name, file_type, storage_path, created_at')
+        .eq('workshop_id', workshopId)
+        .eq('file_name', partFile)
+        .not('storage_path', 'is', null)
+        .maybeSingle();
+      if (partDocument && isPdfDocument(partDocument)) {
+        return { document: partDocument as DatasheetDocument, matchedCode: requestedCode, ambiguous: false };
+      }
+    }
+
     if (catalogError) {
       console.error('Datasheet catalog mapping lookup failed:', { requestedCode, error: catalogError });
-    } else if (catalogRow?.datasheet_file) {
+    } else if (catalogRow?.datasheet_file && !(partDatasheet && isReservedDatasheet({ file_name: catalogRow.datasheet_file }))) {
       const { data: mappedDocument, error: mappedError } = await supabase
         .from('bot_documents')
         .select('id, file_name, file_type, storage_path, created_at')
@@ -118,7 +141,7 @@ export async function resolvePdfDatasheet(
       console.error('Datasheet inventory lookup failed:', { requestedCode, error: inventoryError });
     } else {
       const filenameCandidates = ((inventoryDocuments || []) as DatasheetDocument[])
-        .filter(doc => Boolean(doc.storage_path) && isPdfDocument(doc))
+        .filter(doc => Boolean(doc.storage_path) && isPdfDocument(doc) && !(partDatasheet && isReservedDatasheet(doc)))
         .filter(doc => normalizeProductCode(doc.file_name.replace(/\.pdf$/i, '')).endsWith(normalizedCode));
 
       if (filenameCandidates.length === 1) {
@@ -158,7 +181,7 @@ export async function resolvePdfDatasheet(
     }
 
     const pdfCandidates = ((documents || []) as DatasheetDocument[])
-      .filter(doc => Boolean(doc.storage_path) && isPdfDocument(doc))
+      .filter(doc => Boolean(doc.storage_path) && isPdfDocument(doc) && !(partDatasheet && isReservedDatasheet(doc)))
       .map(doc => {
         const normalizedFile = normalizeProductCode(doc.file_name.replace(/\.pdf$/i, ''));
         const exactFileCode = normalizedFile.endsWith(normalizedCode);
@@ -192,13 +215,14 @@ export async function resolvePdfDatasheets(
   workshopId: string,
   requestedCodes: string[],
   maxDocuments = 3,
+  partDatasheet?: (code: string) => string | null,
 ): Promise<{ documents: DatasheetDocument[]; ambiguous: boolean }> {
   const documents: DatasheetDocument[] = [];
   let ambiguous = false;
 
   for (const code of requestedCodes) {
     if (documents.length >= maxDocuments) break;
-    const resolution = await resolvePdfDatasheet(supabase, workshopId, [code]);
+    const resolution = await resolvePdfDatasheet(supabase, workshopId, [code], partDatasheet);
     if (resolution.ambiguous) ambiguous = true;
     if (resolution.document && !documents.some(doc => doc.id === resolution.document!.id)) {
       documents.push(resolution.document);

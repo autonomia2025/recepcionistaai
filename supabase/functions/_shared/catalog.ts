@@ -16,6 +16,8 @@ export interface CatalogRow {
   price_min: number | null;
   price_max: number | null;
   datasheet_file: string | null;
+  outlet_connection?: string | null;
+  nozzle_size?: string | null;
 }
 
 // '*' and a filter here, instead of naming is_active in the query: the function
@@ -140,19 +142,19 @@ export async function fetchCatalogSkuSet(supabase: any, workshopId: string): Pro
 }
 
 // deno-lint-ignore no-explicit-any
-export async function fetchRetiredSkus(supabase: any, workshopId: string): Promise<Set<string>> {
+export async function fetchRetiredSkus(supabase: any, workshopId: string): Promise<Map<string, string | null>> {
   const { data, error } = await supabase
     .from('product_catalog')
-    .select('sku_normalized')
+    .select('*')
     .eq('workshop_id', workshopId)
     .eq('is_active', false)
     .limit(5000);
 
   if (error) {
     console.error('Retired SKU lookup failed:', error);
-    return new Set();
+    return new Map();
   }
-  return new Set(((data || []) as Array<{ sku_normalized: string }>).map(r => r.sku_normalized));
+  return new Map(((data || []) as Array<{ sku_normalized: string; replaced_by?: string | null }>).map(r => [r.sku_normalized, r.replaced_by || null]));
 }
 
 // Codes as they are written in a reply: at least two letters followed by digits
@@ -247,7 +249,7 @@ const SINGLE_LETTER_CODE_RE = /(?<![A-Z0-9/\-.])[A-Z]\d{3}-\d{1,2}[A-Z0-9]*(?![A
 const FAMILY_CODE_RE = /^[A-Z]+(?:-[A-Z]+)?\d+(?:[/-]\d+)?$/;
 const DENIAL_RE = /\bNO\s+(?:LA\s+|LO\s+|ME\s+|TE\s+|ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|CORRESPONDE)|\bYA\s+NO\b|DESCONTINUAD|REEMPLAZ|\bRETIRAD/;
 
-const RETIRED_DENIAL_RE = /\bYA\s+NO\b|\bNO\s+(?:[A-Z]+\s+){0,2}?(?:ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|VEND|OFREC|TRABAJ|DISPON|CONTAMOS)|DESCONTINUAD|REEMPLAZ|\bRETIRAD/;
+const RETIRED_DENIAL_RE = /\bYA\s+NO\b|\bNO\s+(?:[A-Z]+\s+){0,2}?(?:ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|VEND|OFREC|TRABAJ|DISPON|CONTAMOS)|DESCONTINUAD|REEMPLAZ|\bRETIRAD|\bPASO\s+A\s+SER\b/;
 
 // Retired codes a text presents as if they were still on offer.
 export function findRetiredOffers(text: string, retiredSkus: Set<string>): string[] {
@@ -255,11 +257,20 @@ export function findRetiredOffers(text: string, retiredSkus: Set<string>): strin
   return codes.length > 0 && !RETIRED_DENIAL_RE.test(plainUpper(text)) ? codes : [];
 }
 
-export const retiredNotice = (codes: string[]): string =>
-  `EQUIPO RETIRADO DEL CATÁLOGO: ${codes.join(', ')}. Ya no se ofrece. Dile al cliente que ya no está en el catálogo vigente, no des sus datos ni su ficha, y ayúdalo a elegir un equipo actual, sin afirmar que otro modelo lo reemplaza.\n\n`;
+// Replacements come from the client (product_catalog.replaced_by), never deduced.
+export const retiredNotice = (codes: string[], replacements: Map<string, string | null> = new Map()): string => {
+  const known = codes.flatMap(code => {
+    const next = replacements.get(normalizeProductCode(code));
+    return next ? [`${code} pasó a ser ${next}`] : [];
+  });
+  return `EQUIPO RETIRADO DEL CATÁLOGO: ${codes.join(', ')}. Ya no se ofrece. Dile al cliente que ya no está en el catálogo vigente, no des sus datos ni su ficha, y ${known.length > 0 ? `cuéntale el código vigente: ${known.join('; ')}` : 'ayúdalo a elegir un equipo actual, sin afirmar que otro modelo lo reemplaza'}.\n\n`;
+};
 
-export const retiredReply = (codes: string[]): string =>
-  `${codes.length > 1 ? 'Esos equipos' : 'Ese equipo'} (${codes.map(code => `*${code}*`).join(', ')}) ya no ${codes.length > 1 ? 'están' : 'está'} en nuestro catálogo vigente. Cuéntame qué necesitas lavar y te recomiendo uno actual que te sirva.`;
+export const retiredReply = (codes: string[], replacements: Map<string, string | null> = new Map()): string => {
+  const next = codes.length === 1 ? replacements.get(normalizeProductCode(codes[0])) : null;
+  if (next) return `El código *${codes[0]}* ya no está en nuestro catálogo vigente: pasó a ser *${next}*. ¿Quieres que te mande la ficha de ese?`;
+  return `${codes.length > 1 ? 'Esos equipos' : 'Ese equipo'} (${codes.map(code => `*${code}*`).join(', ')}) ya no ${codes.length > 1 ? 'están' : 'está'} en nuestro catálogo vigente. Cuéntame qué necesitas lavar y te recomiendo uno actual que te sirva.`;
+};
 
 // Layer C, strict version: same rule (every code must exist in the catalog)
 // without treating as invented the real codes with an unusual shape, families
@@ -268,7 +279,7 @@ export const retiredReply = (codes: string[]): string =>
 export function findInventedCodesStrict(
   text: string,
   knownSkus: Set<string>,
-  context: { documentText?: string; customerText?: string; retiredSkus?: Set<string> } = {},
+  context: { documentText?: string; customerText?: string; retiredSkus?: Set<string>; allowedCodes?: Set<string> } = {},
 ): string[] {
   if (knownSkus.size === 0) return [];
   // Retired equipment is never excused by a document that still names it.
@@ -286,7 +297,7 @@ export function findInventedCodesStrict(
 
   const invented = candidates.filter(code => {
     const normalized = normalizeProductCode(code);
-    if (knownSkus.has(normalized) || context.retiredSkus?.has(normalized)) return false;
+    if (knownSkus.has(normalized) || context.retiredSkus?.has(normalized) || context.allowedCodes?.has(normalized)) return false;
     if (FAMILY_CODE_RE.test(code) && [...knownSkus].some(sku => sku.startsWith(normalized))) return false;
     if (documentCodes.has(normalized)) return false;
     return !(denies && customerCodes.has(normalized));
