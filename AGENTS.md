@@ -1,0 +1,5 @@
+# Project Agent Guidelines
+
+- Active phased rollout plan for SOC Ingeniería WhatsApp bot update (Claude Code workflow, migration-only DB changes, mandatory Phase 0 datasheet intake): see `docs/SOC_ACTUALIZACION_PLAN.md`.
+- Database changes must be delivered as additive, idempotent SQL migrations in `supabase/migrations/` (with explicit `GRANT`s, RLS enabled, and `SET search_path = public` on `SECURITY DEFINER` functions) rather than direct DB mutations, because Claude Code does not operate directly against production DB state.
+- Multi-tenant isolation: SOC Ingeniería (`610fb257-a649-4115-b944-21f31e7952db`) bot rules and catalog updates must stay scoped by `workshop_id` or per-workshop `bot_settings` flags so other businesses and internal quoting (`useQuotes.ts`, `product_catalog`) remain unaffected.
