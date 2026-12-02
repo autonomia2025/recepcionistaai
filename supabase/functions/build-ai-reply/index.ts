@@ -1788,7 +1788,8 @@ Criterios:${isChatbotOnly ? '' : `
         // "¿te dejo la ficha de alguna?" used to attach every listed model.
         const currentCodes = [
           ...(selectedMenuProductCode ? [selectedMenuProductCode] : []),
-          ...readProductCodes(message_text),
+          // "Una lanza para mi SOC250": the machine is the one they already own.
+          ...(partsContext.block && !pdfRequested && detectPartsRequest(message_text) ? [] : readProductCodes(message_text)),
           ...partsChosen.filter(part => offerableDatasheet(part.code, parts)).map(part => part.code),
         ].filter((code, index, all) => all.findIndex(other => normalizeProductCode(other) === normalizeProductCode(code)) === index);
         const shouldResolve = currentCodes.length > 0 || pdfRequested;
