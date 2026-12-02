@@ -18,8 +18,14 @@ export interface CatalogRow {
   datasheet_file: string | null;
 }
 
-const CATALOG_COLUMNS =
-  'sku, sku_normalized, water_type, motor_type, pressure_bar, flow_lmin, temp_max, price_min, price_max, datasheet_file';
+// '*' and a filter here, instead of naming is_active in the query: the function
+// keeps working whether or not the column already exists.
+const CATALOG_COLUMNS = '*';
+
+// Retired equipment (is_active = false) does not exist for the bot.
+export function activeRows<T>(rows: T[] | null | undefined): T[] {
+  return (rows || []).filter(row => (row as { is_active?: boolean | null }).is_active !== false);
+}
 
 const clp = (value: number) => `$${Number(value).toLocaleString('es-CL')}`;
 
@@ -65,7 +71,7 @@ export async function fetchCatalogBySkus(
     console.error('Catalog lookup by SKU failed:', error);
     return [];
   }
-  return (data || []) as CatalogRow[];
+  return activeRows(data as CatalogRow[]);
 }
 
 const WATER_MAP: Record<string, string> = {
@@ -115,14 +121,14 @@ export async function fetchCatalogBlock(
     console.error('Catalog block lookup failed:', error);
     return [];
   }
-  return (data || []) as CatalogRow[];
+  return activeRows(data as CatalogRow[]);
 }
 
 // deno-lint-ignore no-explicit-any
 export async function fetchCatalogSkuSet(supabase: any, workshopId: string): Promise<Set<string>> {
   const { data, error } = await supabase
     .from('product_catalog')
-    .select('sku_normalized')
+    .select(CATALOG_COLUMNS)
     .eq('workshop_id', workshopId)
     .limit(5000);
 
@@ -130,7 +136,7 @@ export async function fetchCatalogSkuSet(supabase: any, workshopId: string): Pro
     console.error('Catalog SKU set lookup failed:', error);
     return new Set();
   }
-  return new Set(((data || []) as Array<{ sku_normalized: string }>).map(r => r.sku_normalized));
+  return new Set(activeRows(data as Array<{ sku_normalized: string }>).map(r => r.sku_normalized));
 }
 
 // Codes as they are written in a reply: at least two letters followed by digits

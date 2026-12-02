@@ -70,10 +70,13 @@ export async function resolvePdfDatasheet(
     // similarly-prefixed filenames (for example PWPC120-11M vs -11MA/-11MNAC).
     const { data: catalogRow, error: catalogError } = await supabase
       .from('product_catalog')
-      .select('datasheet_file')
+      .select('*')
       .eq('workshop_id', workshopId)
       .eq('sku_normalized', normalizedCode)
       .maybeSingle();
+
+    // Retired equipment: never fall back to the file name or the text search.
+    if (catalogRow?.is_active === false) continue;
 
     if (catalogError) {
       console.error('Datasheet catalog mapping lookup failed:', { requestedCode, error: catalogError });

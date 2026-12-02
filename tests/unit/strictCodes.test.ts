@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { extractKnownCodes, findInventedCodesStrict, mergeKnownCodes } from "../../supabase/functions/_shared/catalog.ts";
+import { activeRows, extractKnownCodes, findInventedCodesStrict, mergeKnownCodes } from "../../supabase/functions/_shared/catalog.ts";
 import { normalizeProductCode } from "../../supabase/functions/_shared/datasheets.ts";
 
 const SKUS = ["SOC250/15ACB", "SOC170-13EF", "E250-15", "NEWEN-AUTO250/15AFD-AR-TO", "PWPP200/41.STR", "TX1318000"];
 const known = new Set(SKUS.map(normalizeProductCode));
+
+it("un equipo retirado no existe para el bot; sin la columna todo sigue activo", () => {
+  expect(activeRows([{ sku: "A", is_active: true }, { sku: "B", is_active: false }, { sku: "C" }]).map(r => r.sku)).toEqual(["A", "C"]);
+  expect(activeRows(null)).toEqual([]);
+});
 
 describe("filtro estricto de códigos (solo módulo comercial)", () => {
   it.each(SKUS)("un código real nunca es inventado y se reconoce entero: %s", (sku) => {

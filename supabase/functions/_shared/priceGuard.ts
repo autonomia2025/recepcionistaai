@@ -134,6 +134,10 @@ export const QUOTE_DATA_REQUEST =
 export const PRICE_DEFERRED =
   'El valor te lo entrega el vendedor directamente en la cotización, por acá no manejo montos ni rangos.'
 
+// When the reply already says the seller gives the price but forgot the data.
+export const QUOTE_DATA_REMINDER =
+  'Para preparar la cotización necesito nombre, empresa, RUT de la empresa y correo. Mándamelos juntos y la dejo en curso.'
+
 // The bot already asked for the quote data in this conversation.
 export function quoteDataRequested(outbound: string[]): boolean {
   return outbound.some((text) => {
@@ -196,9 +200,9 @@ export function enforceNoPrices(input: NoPriceInput): { replies: string[]; remov
 
   const answered = replies.some((reply) => /\b(?:vendedor(?:a)?|especialista|ejecutiv[oa]|cotizacion|asesor(?:a)?)\b/.test(plain(reply)))
   const needsAnswer = removed.length > 0 || asksForAmount(input.customerMessage)
-  const added = replies.length === 0 ? needsAnswer : needsAnswer && !answered
-  if (added) {
-    replies.push(input.hasQuoteData || quoteDataRequested([...input.outboundHistory, ...replies]) ? PRICE_DEFERRED : QUOTE_DATA_REQUEST)
-  }
+  // Asked across the messages of one reply counts as one request.
+  const dataSettled = input.hasQuoteData || quoteDataRequested([...input.outboundHistory, replies.join('\n')])
+  const added = needsAnswer && (!answered || !dataSettled)
+  if (added) replies.push(dataSettled ? PRICE_DEFERRED : answered ? QUOTE_DATA_REMINDER : QUOTE_DATA_REQUEST)
   return { replies, removed, added }
 }

@@ -40,7 +40,11 @@ export interface DraftLine {
   source: string;
 }
 
-const CATALOG_COLUMNS = 'sku, sku_normalized, water_type, motor_type, pressure_bar, flow_lmin, temp_max, price_min, price_max';
+const CATALOG_COLUMNS = '*';
+
+// Retired equipment is not offered in new quotes; existing quotes keep theirs.
+const activeRows = (rows: unknown) =>
+  ((rows || []) as Array<CatalogRow & { is_active?: boolean | null }>).filter(row => row.is_active !== false) as CatalogRow[];
 
 export function useRequestQuotes(requestId: string | null | undefined) {
   return useQuery({
@@ -107,7 +111,7 @@ export function useQuoteSuggestions(contactId: string | null | undefined, worksh
         .select(CATALOG_COLUMNS)
         .eq('workshop_id', workshopId!)
         .in('sku_normalized', skus);
-      return (data || []) as CatalogRow[];
+      return activeRows(data);
     },
     enabled: !!contactId && !!workshopId,
   });
@@ -127,7 +131,7 @@ export function useCatalogSearch(workshopId: string | null | undefined, term: st
         .order('sku')
         .limit(8);
       if (error) throw error;
-      return (data || []) as CatalogRow[];
+      return activeRows(data);
     },
     enabled: !!workshopId && clean.length >= 2,
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   asksForHuman, asksForPrice, containsPrice, enforceNoPrices, findPrices, PRICE_DEFERRED, PRICE_REDACTED,
-  QUOTE_DATA_REQUEST, redactPrices, stripPrices,
+  QUOTE_DATA_REMINDER, QUOTE_DATA_REQUEST, redactPrices, stripPrices,
 } from "../../supabase/functions/_shared/priceGuard.ts";
 import { formatCatalogLine, formatCatalogLineWithoutPrice } from "../../supabase/functions/_shared/catalog.ts";
 
@@ -165,6 +165,14 @@ describe("respuesta al cliente", () => {
   it("no vuelve a pedir los datos si ya los pidió o ya los tiene", () => {
     expect(run(["$1.111.000"], "y cuánto es?", { outboundHistory: [QUOTE_DATA_REQUEST] }).replies).toEqual([PRICE_DEFERRED]);
     expect(run(["$1.111.000"], "y cuánto es?", { hasQuoteData: true }).replies).toEqual([PRICE_DEFERRED]);
+  });
+
+  it("si deriva pero olvida pedir los datos, se agregan; si los pidió, no se repite", () => {
+    const reply = ["El valor te lo entrega el vendedor en la cotización.", "¿Qué necesitan lavar?"];
+    expect(run(reply, "¿entre cuánto y cuánto sale una de agua caliente?").replies).toEqual([...reply, QUOTE_DATA_REMINDER]);
+    const asked = ["El valor lo ve el vendedor.", "Mándame nombre, empresa, RUT de la empresa y correo."];
+    expect(run(asked, "cuánto vale?").replies).toEqual(asked);
+    expect(run(reply, "cuánto vale?", { hasQuoteData: true }).replies).toEqual(reply);
   });
 
   it("“quiero cotizar” abre la conversación: no pide los datos antes de tiempo", () => {
