@@ -6,6 +6,7 @@
 import { syncAllMailboxes } from './mailSync.ts'
 import { reviewPendingEmails } from './emailReviewTask.ts'
 import { refreshNextActions } from './nextActionTask.ts'
+import { sendPendingLeadEmails } from './leadNotify.ts'
 
 export interface TaskContext {
   // deno-lint-ignore no-explicit-any
@@ -38,11 +39,15 @@ export const emailReview: ScheduledTask = ({ supabase }) => reviewPendingEmails(
 // "Qué hacer ahora" on open leads (F5).
 export const nextActions: ScheduledTask = ({ supabase }) => refreshNextActions(supabase)
 
+// Emails to sellers about requests assigned later, and retries.
+export const leadEmails: ScheduledTask = ({ supabase }) => sendPendingLeadEmails(supabase)
+
 export const SCHEDULED_TASKS: Record<string, ScheduledTask> = {
   heartbeat,
   'mail-sync': mailSync,
   'email-review': emailReview,
   'next-actions': nextActions,
+  'lead-emails': leadEmails,
 }
 
 export interface HandlerDeps {

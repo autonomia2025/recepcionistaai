@@ -89,8 +89,8 @@ describe("scheduled-tasks", () => {
 
 describe("parseFeatures", () => {
   it("solo true explícito activa una función", () => {
-    expect(parseFeatures({ zones: true })).toEqual({ zones: true, commercial: false });
-    expect(parseFeatures({ zones: "true", commercial: 1 })).toEqual({ zones: false, commercial: false });
-    expect(parseFeatures(null)).toEqual({ zones: false, commercial: false });
+    expect(parseFeatures({ zones: true })).toEqual({ zones: true, commercial: false, hide_prices: false });
+    expect(parseFeatures({ zones: "true", commercial: 1 })).toEqual({ zones: false, commercial: false, hide_prices: false });
+    expect(parseFeatures(null)).toEqual({ zones: false, commercial: false, hide_prices: false });
   });
 });

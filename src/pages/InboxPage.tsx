@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ConversationList } from '@/components/inbox/ConversationList';
 import { ChatView } from '@/components/inbox/ChatView';
@@ -74,6 +75,21 @@ export default function InboxPage() {
   const handleBackToList = () => {
     setShowChat(false);
   };
+
+  // Alert emails link here with ?conversation=<id>.
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const id = params.get('conversation');
+    if (!id || !conversations) return;
+    const linked = conversations.find(c => c.id === id);
+    if (linked) {
+      setSelectedConversation(linked);
+      setShowChat(true);
+    }
+    const next = new URLSearchParams(params);
+    next.delete('conversation');
+    setParams(next, { replace: true });
+  }, [params, setParams, conversations]);
 
   // Update selected conversation when data changes (for realtime updates)
   useEffect(() => {

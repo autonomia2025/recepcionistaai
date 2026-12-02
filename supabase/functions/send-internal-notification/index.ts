@@ -1,5 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { parseFeatures } from "../_shared/features.ts";
+import { buildLeadEmail, leadRecipients } from "../_shared/leadEmail.ts";
+import { loadLeadContext } from "../_shared/leadNotify.ts";
 import { fetchWorkshopZones, zoneEmail as zoneEmailFor } from "../_shared/zones.ts";
 
 const corsHeaders = {
@@ -157,6 +159,25 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Commercial: a request email already told the team about this customer.
+    const commercial = parseFeatures((workshop as any).features).commercial;
+    if (commercial && notification_type === 'hot_lead' && contact_id) {
+      const { data: requestEmails } = await supabase
+        .from('internal_notification_logs')
+        .select('id')
+        .eq('workshop_id', workshop_id)
+        .eq('contact_id', contact_id)
+        .in('notification_type', ['new_request', 'data_added'])
+        .eq('status', 'sent')
+        .gte('created_at', since)
+        .limit(1);
+      if (requestEmails && requestEmails.length > 0) {
+        return new Response(JSON.stringify({ success: false, reason: 'Request email already sent' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+    }
+
     // Validate notification type against booking_mode
     // - quotation: only for chatbot_only
     // - appointment: only for with_scheduling
@@ -233,7 +254,7 @@ Deno.serve(async (req) => {
     }
 
     // Generate email content based on notification type
-    const { subject, html, text } = generateEmailContent(
+    let { subject, html, text } = generateEmailContent(
       notification_type,
       workshop as Workshop,
       contactName,
@@ -245,6 +266,27 @@ Deno.serve(async (req) => {
       supabaseUrl
     );
 
+    // Commercial workshops: full detail of the customer, also to the seller in
+    // charge of the conversation. Anything failing here keeps the basic email.
+    let recipients: string | string[] = adminEmail;
+    if (commercial && contact_id && (notification_type === 'human_handoff' || notification_type === 'hot_lead')) {
+      try {
+        const context = await loadLeadContext(supabase, {
+          workshop: workshop as Workshop, contactId: contact_id, conversationId: conversation_id ?? null,
+        });
+        ({ subject, html, text } = buildLeadEmail({ kind: notification_type, ...context.data }));
+        recipients = leadRecipients({
+          kind: notification_type,
+          sellerEmail: context.sellerEmail,
+          zoneEmail: null,
+          adminEmail,
+          fallbackEmail: adminEmail,
+        });
+      } catch (detailError) {
+        console.error('Lead detail unavailable, sending the basic email:', detailError);
+      }
+    }
+
     // Send email via send-gmail
     const emailResponse = await fetch(`${supabaseUrl}/functions/v1/send-gmail`, {
       method: 'POST',
@@ -254,7 +296,7 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         workshop_id,
-        to: adminEmail,
+        to: recipients,
         subject,
         html,
         text,
@@ -272,7 +314,7 @@ Deno.serve(async (req) => {
       conversation_id,
       appointment_id,
       service_request_id,
-      email_to: adminEmail,
+      email_to: Array.isArray(recipients) ? recipients.join(', ') : recipients,
       email_subject: subject,
       status: emailResult.success ? 'sent' : 'failed',
       error_message: emailResult.error || null

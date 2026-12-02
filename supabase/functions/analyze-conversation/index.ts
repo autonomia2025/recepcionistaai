@@ -3,7 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { fetchWorkshopFeatures } from "../_shared/features.ts";
 import { buildZonePromptSection, fetchWorkshopZones, zoneKeys } from "../_shared/zones.ts";
 import { pickCommercialFields } from "../_shared/commercialExtraction.ts";
-import { buildHotLeadQualification } from "../_shared/hotLead.ts";
+import { buildHotLeadQualification, quoteDataEmail } from "../_shared/hotLead.ts";
+import { notifyLead, type RequestEmailKind } from "../_shared/leadNotify.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -74,7 +75,7 @@ serve(async (req) => {
       });
     }
 
-    const { zones: zonesEnabled, commercial: commercialEnabled } = await fetchWorkshopFeatures(supabase, workshop_id);
+    const { zones: zonesEnabled, commercial: commercialEnabled, hide_prices: hidePrices } = await fetchWorkshopFeatures(supabase, workshop_id);
     const workshopZones = zonesEnabled ? await fetchWorkshopZones(supabase, workshop_id) : [];
     const zoneKeyList = zoneKeys(workshopZones);
 
@@ -102,12 +103,15 @@ serve(async (req) => {
     }
 
     console.log('Analyzing conversation:', conversation_id, 'workshop:', workshop_id);
-    const { data: messages, error: messagesError } = await supabase
+    // Commercial: the most recent messages, so data given late in a long
+    // conversation (company, RUT, email) is never missed.
+    const { data: messageRows, error: messagesError } = await supabase
       .from('messages')
       .select('text, direction, created_at')
       .eq('conversation_id', conversation_id)
-      .order('created_at', { ascending: true })
-      .limit(50);
+      .order('created_at', { ascending: !commercialEnabled })
+      .limit(commercialEnabled ? 80 : 50);
+    const messages = commercialEnabled ? (messageRows ? [...messageRows].reverse() : messageRows) : messageRows;
 
     if (messagesError || !messages || messages.length === 0) {
       console.log('No messages to analyze');
@@ -484,7 +488,10 @@ Estructura de cada item:
 
     // Commercial module: company and RUT, only when the customer wrote them.
     // Written as "customer" through set_contact_fields, so a person's edit wins.
+    let leadEmail: { kind: RequestEmailKind; requestId: string } | null = null;
     if (commercialEnabled) {
+      const { data: billingBefore } = await supabase
+        .from('contacts').select('company_name, tax_id').eq('id', contact_id).maybeSingle();
       const commercialFields = pickCommercialFields(
         extracted,
         messages.filter(m => m.direction === 'inbound').map(m => m.text || ''),
@@ -504,7 +511,7 @@ Estructura de cada item:
       try {
         const [{ data: events }, { data: billing }] = await Promise.all([
           supabase.from('conversation_product_events').select('event_type, sku_normalized').eq('conversation_id', conversation_id),
-          supabase.from('contacts').select('company_name, tax_id').eq('id', contact_id).single(),
+          supabase.from('contacts').select('company_name, tax_id, email').eq('id', contact_id).single(),
         ]);
         const eventRows = (events || []) as Array<{ event_type: string; sku_normalized: string | null }>;
         const skus = [...new Set(eventRows.map(e => e.sku_normalized).filter((s): s is string => !!s))];
@@ -520,6 +527,7 @@ Estructura de cada item:
           companyName: billing?.company_name ?? null,
           taxId: billing?.tax_id ?? null,
           summary: analysis.summary || null,
+          quoteDataEmail: hidePrices ? quoteDataEmail(messages) : null,
           skuLabels: new Map(((labels || []) as Array<{ sku: string; sku_normalized: string }>).map(r => [r.sku_normalized, r.sku])),
         });
 
@@ -532,6 +540,16 @@ Estructura de cada item:
           });
           if (requestError) console.error('Error creating hot lead request:', requestError);
           else console.log('Hot lead request:', requestResult);
+
+          // Seller email: the request was just created, or the customer has now
+          // given company, RUT or email that the open request did not have.
+          const addedData = (!currentContact?.email && billing?.email) ||
+            (!billingBefore?.company_name && billing?.company_name) ||
+            (!billingBefore?.tax_id && billing?.tax_id);
+          if (requestResult?.created) leadEmail = { kind: 'new_request', requestId: requestResult.request_id };
+          else if (requestResult?.reason === 'open_request_exists' && addedData) {
+            leadEmail = { kind: 'data_added', requestId: requestResult.request_id };
+          }
         }
       } catch (hotLeadError) {
         console.error('Hot lead qualification error:', hotLeadError);
@@ -549,6 +567,21 @@ Estructura de cada item:
 
     if (convError) {
       console.error('Error updating conversation:', convError);
+    }
+
+    // After the summary is saved, so the email carries it.
+    let leadEmailSent = false;
+    if (leadEmail) {
+      try {
+        const emailResult = await notifyLead(supabase, {
+          workshopId: workshop_id, contactId: contact_id, conversationId: conversation_id, ...leadEmail,
+        });
+        leadEmailSent = emailResult.sent;
+        console.log('Lead email:', leadEmail.kind, emailResult);
+      } catch (leadEmailError) {
+        // The scheduled task "lead-emails" retries it.
+        console.error('Lead email error:', leadEmailError);
+      }
     }
 
     // Process quotation items
@@ -609,7 +642,7 @@ Estructura de cada item:
 
     // Trigger hot_lead notification if lead_score >= 80
     const leadScore = contactUpdate.lead_score as number;
-    if (leadScore >= 80 && workshop_id) {
+    if (leadScore >= 80 && workshop_id && !leadEmailSent) {
       try {
         const contactZone = contactUpdate.zone || currentContact?.zone || null;
         await fetch(`${supabaseUrl}/functions/v1/send-internal-notification`, {

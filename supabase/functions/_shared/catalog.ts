@@ -40,6 +40,12 @@ export function formatCatalogLine(row: CatalogRow): string {
   return `${row.sku} → ${formatCatalogPrice(row)}${specs ? ` (${specs})` : ''}${row.datasheet_file ? ` | ficha ${row.datasheet_file}` : ''}`;
 }
 
+// Workshops with hide_prices: same line without any amount. A separate function,
+// not a flag, because callers use rows.map(formatCatalogLine).
+export function formatCatalogLineWithoutPrice(row: CatalogRow): string {
+  return formatCatalogLine({ ...row, price_min: null, price_max: null }).replace('sin precio documentado', 'en catálogo');
+}
+
 // deno-lint-ignore no-explicit-any
 export async function fetchCatalogBySkus(
   supabase: any,
@@ -158,4 +164,93 @@ export function extractQuotedCodes(text: string): string[] {
 export function findInventedCodes(text: string, knownSkus: Set<string>): string[] {
   if (knownSkus.size === 0) return [];
   return extractQuotedCodes(text).filter(code => !knownSkus.has(normalizeProductCode(code)));
+}
+
+// ---------------------------------------------------------------------------
+// Strict mode (commercial workshops): reads codes by comparing them with the
+// catalog instead of relying only on their shape.
+
+const plainUpper = (text: string) =>
+  (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+const CODE_TOKEN_RE = /[A-Z0-9]+(?:[/\-.][A-Z0-9]+)*/g;
+
+interface CodeToken { text: string; start: number; end: number }
+
+function codeTokens(plain: string): CodeToken[] {
+  return [...plain.matchAll(CODE_TOKEN_RE)].map(m => ({ text: m[0], start: m.index!, end: m.index! + m[0].length }));
+}
+
+function knownTokens(plain: string, knownSkus: Set<string>): CodeToken[] {
+  const tokens = codeTokens(plain);
+  const found: CodeToken[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    // "soc170 13ef" is the same code as "SOC170/13EF": up to three pieces.
+    for (let size = Math.min(3, tokens.length - i); size >= 1; size--) {
+      const last = tokens[i + size - 1];
+      const text = plain.slice(tokens[i].start, last.end);
+      if (size > 1 && !/^[A-Z0-9/\-. ]+$/.test(text)) continue;
+      const normalized = normalizeProductCode(text);
+      if (normalized.length < 4 || !/[A-Z]/.test(normalized) || !/\d/.test(normalized) || !knownSkus.has(normalized)) continue;
+      found.push({ text, start: tokens[i].start, end: last.end });
+      i += size - 1;
+      break;
+    }
+  }
+  return found;
+}
+
+// Catalog codes written in a text, whatever their shape (E250-15,
+// NEWEN-AUTO250/15AFD-AR-TO, PWPP200/41.STR). Only real codes are returned.
+export function extractKnownCodes(text: string, knownSkus: Set<string>): string[] {
+  if (knownSkus.size === 0) return [];
+  return [...new Set(knownTokens(plainUpper(text), knownSkus).map(token => token.text))];
+}
+
+// Known codes first; a shape-based candidate that is just a piece of one of
+// them ("AUTO250/15AFD-AR-TO") is dropped.
+export function mergeKnownCodes(text: string, candidates: string[], knownSkus: Set<string>): string[] {
+  const known = extractKnownCodes(text, knownSkus);
+  const normalizedKnown = known.map(normalizeProductCode);
+  const rest = candidates.filter(code => {
+    const normalized = normalizeProductCode(code);
+    return !normalizedKnown.some(value => value.includes(normalized) || normalized.includes(value));
+  });
+  return [...known, ...rest];
+}
+
+// One-letter families too: E250-15, M200-15.
+const SINGLE_LETTER_CODE_RE = /(?<![A-Z0-9/\-.])[A-Z]\d{3}-\d{1,2}[A-Z0-9]*(?![A-Z0-9/\-])/g;
+// SOC250, SOC250/15: a family, as long as real codes start with it.
+const FAMILY_CODE_RE = /^[A-Z]+(?:-[A-Z]+)?\d+(?:[/-]\d+)?$/;
+const DENIAL_RE = /\bNO\s+(?:LA\s+|LO\s+|ME\s+|TE\s+|ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|CORRESPONDE)|\bYA\s+NO\b|DESCONTINUAD|REEMPLAZ|\bRETIRAD/;
+
+// Layer C, strict version: same rule (every code must exist in the catalog)
+// without treating as invented the real codes with an unusual shape, families
+// of real codes, components named in the documents (a pump model) or the
+// customer's own code inside a sentence that denies having it.
+export function findInventedCodesStrict(
+  text: string,
+  knownSkus: Set<string>,
+  context: { documentText?: string; customerText?: string } = {},
+): string[] {
+  if (knownSkus.size === 0) return [];
+  let plain = plainUpper(text);
+  for (const token of knownTokens(plain, knownSkus)) {
+    plain = plain.slice(0, token.start) + ' '.repeat(token.end - token.start) + plain.slice(token.end);
+  }
+  const candidates = [...new Set([...extractQuotedCodes(plain), ...(plain.match(SINGLE_LETTER_CODE_RE) || [])])];
+  if (candidates.length === 0) return [];
+
+  const documentCodes = new Set(codeTokens(plainUpper(context.documentText || '')).map(t => normalizeProductCode(t.text)));
+  const customerCodes = new Set(codeTokens(plainUpper(context.customerText || '')).map(t => normalizeProductCode(t.text)));
+  const denies = DENIAL_RE.test(plain);
+
+  return candidates.filter(code => {
+    const normalized = normalizeProductCode(code);
+    if (knownSkus.has(normalized)) return false;
+    if (FAMILY_CODE_RE.test(code) && [...knownSkus].some(sku => sku.startsWith(normalized))) return false;
+    if (documentCodes.has(normalized)) return false;
+    return !(denies && customerCodes.has(normalized));
+  });
 }

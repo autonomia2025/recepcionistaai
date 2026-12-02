@@ -1,6 +1,7 @@
 export interface WorkshopFeatures {
   zones: boolean
   commercial: boolean
+  hide_prices: boolean   // the bot never gives prices or ranges to the customer
 }
 
 export function parseFeatures(raw: unknown): WorkshopFeatures {
@@ -8,6 +9,7 @@ export function parseFeatures(raw: unknown): WorkshopFeatures {
   return {
     zones: value.zones === true,
     commercial: value.commercial === true,
+    hide_prices: value.hide_prices === true,
   }
 }
 

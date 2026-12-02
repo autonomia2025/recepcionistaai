@@ -34,6 +34,7 @@ import { RequestQuotesSection } from '@/components/quotes/RequestQuotesSection';
 import { ClientEmailThread } from '@/components/email/ClientEmailThread';
 import { LeadReasonCard } from './LeadReasonCard';
 import { CallGuideCard } from './CallGuideCard';
+import { LeadEmailTrace } from './LeadEmailTrace';
 import {
   ServiceRequest,
   ServiceRequestStatus,
@@ -226,6 +227,7 @@ export function RequestDetailDialog({ request, open, onOpenChange }: RequestDeta
                       <p className="text-sm mt-1 whitespace-pre-line">{request.description}</p>
                     </div>
                   )}
+                  <LeadEmailTrace requestId={request.id} />
                   {request.preferred_time_window && (
                     <div className="flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-muted-foreground" />

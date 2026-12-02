@@ -9,14 +9,25 @@ import {
 } from "../_shared/datasheets.ts";
 import {
   type CatalogRow,
+  extractKnownCodes,
   fetchCatalogBlock,
   fetchCatalogBySkus,
   fetchCatalogSkuSet,
   findInventedCodes,
+  findInventedCodesStrict,
   formatCatalogLine,
+  formatCatalogLineWithoutPrice,
   mapMotorType,
   mapWaterType,
+  mergeKnownCodes,
 } from "../_shared/catalog.ts";
+import {
+  asksForHuman,
+  asksForPrice,
+  enforceNoPrices,
+  quoteDataRequested,
+  redactPrices,
+} from "../_shared/priceGuard.ts";
 import { parseFeatures } from "../_shared/features.ts";
 import { buildProductEvents } from "../_shared/productEvents.ts";
 import {
@@ -400,12 +411,16 @@ function stripDeliveryClaims(reply: string): string {
     .trim();
 }
 
-function extractSelectedMenuProductCode(messageText: string, lastBotText: string): string | null {
+function selectedMenuOptionText(messageText: string, lastBotText: string): string | null {
   const trimmed = normalizeMenuPick(messageText);
   if (!trimmed) return null;
-  const selectedOption = removeAccents(lastBotText || '').match(
+  return removeAccents(lastBotText || '').match(
     new RegExp(`(?:^|\\n|\\s)\\*?${trimmed}\\*?\\s*[).:.\\-]\\s+([\\s\\S]*?)(?=(?:\\n|\\s)\\*?[A-Za-z0-9]\\*?\\s*[).:.\\-]\\s+|$)`, 'i')
-  )?.[1];
+  )?.[1] || null;
+}
+
+function extractSelectedMenuProductCode(messageText: string, lastBotText: string): string | null {
+  const selectedOption = selectedMenuOptionText(messageText, lastBotText);
   if (!selectedOption) return null;
   // Keep only the SKU part of the option line: the specs that follow ("— 120 bar
   // · 11 L/min") merge into bogus codes such as "PWSB120/11M120".
@@ -893,7 +908,15 @@ serve(async (req) => {
     if (isDryRun) {
       contactRecord = { id: 'dry-run', zone: typeof dryRunContactZone === 'string' ? dryRunContactZone : null };
     }
-    const zoneDetectionEnabled = parseFeatures((workshop as any).features).zones;
+    const workshopFeatures = parseFeatures((workshop as any).features);
+    // hide_prices: the bot never gives prices or ranges. Off (default) = every
+    // branch below behaves exactly as before.
+    const hidePrices = workshopFeatures.hide_prices;
+    const strictCodes = workshopFeatures.commercial;
+    const formatCatalogRow = hidePrices ? formatCatalogLineWithoutPrice : formatCatalogLine;
+    const officialBlockName = hidePrices ? 'EQUIPO CONSULTADO' : 'PRECIOS OFICIALES';
+    const withoutPrices = (text: string) => (hidePrices ? redactPrices(text) : text);
+    const zoneDetectionEnabled = workshopFeatures.zones;
     const workshopZones: WorkshopZone[] = zoneDetectionEnabled
       ? await fetchWorkshopZones(supabase, workshop_id)
       : [];
@@ -931,7 +954,7 @@ serve(async (req) => {
       [...outboundTexts].reverse().find(text => extractMenuOptions(text).length >= 2)
       || outboundTexts.slice(-1)[0]
       || '';
-    const selectedMenuProductCode = extractSelectedMenuProductCode(message_text, lastBotMessageText);
+    let selectedMenuProductCode = extractSelectedMenuProductCode(message_text, lastBotMessageText);
 
     // ===== RAG: query built from the PERSISTED conversation state =====
     // The state lives on conversations.bot_state: it is read from there, merged
@@ -967,20 +990,29 @@ serve(async (req) => {
     let coldWaterBlockRows: CatalogRow[] = [];
     let priceBlock = '';
     let catalogSkus: Set<string> = new Set();
+    const readProductCodes = (text: string): string[] => strictCodes
+      ? mergeKnownCodes(text, extractSocProductCodes(text), catalogSkus)
+      : extractSocProductCodes(text);
     try {
       catalogSkus = await fetchCatalogSkuSet(supabase, workshop_id);
 
       if (catalogSkus.size > 0) {
+        // Codes with a dot or an unusual shape (PWPP200/41.STR) are read whole.
+        const menuOption = strictCodes ? selectedMenuOptionText(message_text, lastBotMessageText) : null;
+        if (menuOption) selectedMenuProductCode = extractKnownCodes(menuOption, catalogSkus)[0] || selectedMenuProductCode;
+
         const requestedCodes = [
           ...(selectedMenuProductCode ? [selectedMenuProductCode] : []),
-          ...extractSocProductCodes(message_text),
+          ...readProductCodes(message_text),
           ...conversationState.codes.slice(-3),
         ];
         const priceRows: CatalogRow[] = await fetchCatalogBySkus(supabase, workshop_id, requestedCodes);
         if (priceRows.length > 0) {
           priceBlock =
-            `PRECIOS OFICIALES (fuente única: catálogo interno; es la ÚNICA cifra válida, ignora cualquier otro número del contexto):\n` +
-            `${priceRows.map(formatCatalogLine).join('\n')}\n\n`;
+            (hidePrices
+              ? `EQUIPO CONSULTADO (fuente única: catálogo interno; está confirmado en catálogo):\n`
+              : `PRECIOS OFICIALES (fuente única: catálogo interno; es la ÚNICA cifra válida, ignora cualquier otro número del contexto):\n`) +
+            `${priceRows.map(formatCatalogRow).join('\n')}\n\n`;
         }
 
         const motorType = mapMotorType(conversationState.motor);
@@ -994,8 +1026,8 @@ serve(async (req) => {
           if (catalogBlockRows.length > 0) {
             catalogBlockText =
               `CATÁLOGO OFICIAL — AMBAS FAMILIAS + ${motorType}.\n` +
-              `AGUA CALIENTE (${hotWaterBlockRows.length} equipos; incluye TODOS):\n${hotWaterBlockRows.map(formatCatalogLine).join('\n')}\n\n` +
-              `AGUA FRÍA (${coldWaterBlockRows.length} equipos; incluye TODOS):\n${coldWaterBlockRows.map(formatCatalogLine).join('\n')}\n\n` +
+              `AGUA CALIENTE (${hotWaterBlockRows.length} equipos; incluye TODOS):\n${hotWaterBlockRows.map(formatCatalogRow).join('\n')}\n\n` +
+              `AGUA FRÍA (${coldWaterBlockRows.length} equipos; incluye TODOS):\n${coldWaterBlockRows.map(formatCatalogRow).join('\n')}\n\n` +
               `OBLIGATORIO: muestra 2-3 equipos de CADA familia, en dos listas separadas.\n\n`;
           }
         } else if (waterType && motorType) {
@@ -1004,9 +1036,9 @@ serve(async (req) => {
             catalogBlockText =
               `CATÁLOGO OFICIAL — BLOQUE ${waterType} + ${motorType} (${catalogBlockRows.length} equipos; incluye TODOS).\n` +
               `El diagnóstico YA está completo: ${waterType} + ${motorType}. NO vuelvas a preguntar qué van a lavar, ni el tipo de agua, ni la motorización.\n` +
-              `OBLIGATORIO en esta respuesta: recomienda 2-3 equipos de esta lista con su precio. Si el cliente pide más modelos, entrega TODOS los restantes.\n` +
-              `Para este cliente ofrece ÚNICAMENTE códigos de esta lista, con estos precios exactos:\n` +
-              `${catalogBlockRows.map(formatCatalogLine).join('\n')}\n\n`;
+              `OBLIGATORIO en esta respuesta: recomienda 2-3 equipos de esta lista${hidePrices ? ', SIN precio' : ' con su precio'}. Si el cliente pide más modelos, entrega TODOS los restantes.\n` +
+              `Para este cliente ofrece ÚNICAMENTE códigos de esta lista${hidePrices ? '' : ', con estos precios exactos'}:\n` +
+              `${catalogBlockRows.map(formatCatalogRow).join('\n')}\n\n`;
 
           }
         }
@@ -1024,8 +1056,13 @@ serve(async (req) => {
     let ragContext = '';
     let ragMatchCount = 0;
     let directCodeMatch: KnowledgeMatch | null = null;
+    let documentText = '';
     try {
-      const knowledgeMatches = await searchKnowledge(supabase, lovableApiKey, workshop_id, retrievalQuery);
+      const rawMatches = await searchKnowledge(supabase, lovableApiKey, workshop_id, retrievalQuery);
+      const knowledgeMatches = hidePrices
+        ? (rawMatches || []).map(match => ({ ...match, content: redactPrices(match.content || '') }))
+        : rawMatches;
+      documentText = (knowledgeMatches || []).map(match => match.content || '').join('\n');
 
       if (knowledgeMatches && knowledgeMatches.length > 0) {
         console.log('RAG found matches:', knowledgeMatches.length);
@@ -1057,7 +1094,7 @@ serve(async (req) => {
 
     // Conversation history for the prompt (oldest first)
     const conversationHistory = messages
-      .map(m => `${m.direction === 'inbound' ? 'Cliente' : 'Negocio'}: ${m.text}`)
+      .map(m => `${m.direction === 'inbound' ? 'Cliente' : 'Negocio'}: ${m.direction === 'inbound' ? m.text : withoutPrices(m.text)}`)
       .join('\n');
 
 
@@ -1074,7 +1111,7 @@ serve(async (req) => {
     const servicesText = settings.services_json.length > 0
       ? settings.services_json.map(s =>
         `- ${s.name}`
-        + `${s.price !== undefined ? ` (${clpFormatter.format(s.price)})` : ''}`
+        + `${s.price !== undefined && !hidePrices ? ` (${clpFormatter.format(s.price)})` : ''}`
         + `${s.stock !== undefined ? ` (Stock: ${s.stock})` : ''}`
         + `${s.description ? `: ${s.description}` : ''}`
       ).join('\n')
@@ -1082,7 +1119,7 @@ serve(async (req) => {
 
     // Format FAQ for prompt
     const faqText = settings.faq_json.length > 0
-      ? settings.faq_json.map(f => `P: ${f.question}\nR: ${f.answer}`).join('\n\n')
+      ? settings.faq_json.map(f => `P: ${f.question}\nR: ${withoutPrices(f.answer)}`).join('\n\n')
       : '';
 
     // Build tone instructions
@@ -1101,7 +1138,7 @@ INFORMACIÓN DEL NEGOCIO:
 - Ciudad: ${workshop.city || 'Chile'}
 - Teléfono: ${workshop.phone || 'Consultar'}
 ${zoneDetectionEnabled ? '- Zonas de operación: Talca, Puerto Montt, Santiago' : ''}
-${settings.business_description ? `- Descripción: ${settings.business_description}` : ''}
+${settings.business_description ? `- Descripción: ${withoutPrices(settings.business_description)}` : ''}
 
 SERVICIOS DISPONIBLES:
 ${servicesText}
@@ -1113,8 +1150,10 @@ ${fullBookingUrl && workshop.booking_mode === 'with_scheduling' ? `LINK DE AGEND
 REGLA CRÍTICA ANTI-INVENCIÓN (PRIORIDAD MÁXIMA):
 - ESTÁ ESTRICTAMENTE PROHIBIDO inventar, suponer o "deducir" productos, categorías, marcas, modelos, precios, stocks, características técnicas o servicios que NO aparezcan literalmente en el bloque "DOCUMENTACIÓN DE REFERENCIA" o en "SERVICIOS DISPONIBLES".
 - NO digas frases como "tenemos varios modelos", "manejamos las principales marcas", "contamos con un amplio catálogo" si no hay datos concretos en el contexto. Eso es ALUCINAR.
-- Si el cliente pregunta por un código/modelo que SÍ aparece en "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...", RESPONDE con esos datos: está confirmado en catálogo, no derives ni digas que no lo tienes. La falta de ficha PDF NO es motivo para negar ni derivar: el sistema adjunta el archivo aparte cuando existe.
-- Solo si el producto/categoría/precio/marca NO está en esos bloques ni en la DOCUMENTACIÓN DE REFERENCIA responde: "No tengo esa información específica documentada en este momento, déjame conectarte con un ejecutivo que podrá ayudarte mejor 👤" y marca should_handoff=true e intent="humano".
+- Si el cliente pregunta por un código/modelo que SÍ aparece en "${officialBlockName}" o "CATÁLOGO OFICIAL — BLOQUE ...", RESPONDE con esos datos: está confirmado en catálogo, no derives ni digas que no lo tienes. La falta de ficha PDF NO es motivo para negar ni derivar: el sistema adjunta el archivo aparte cuando existe.
+- Solo si el producto/categoría/precio/marca NO está en esos bloques ni en la DOCUMENTACIÓN DE REFERENCIA ${hidePrices
+  ? 'responde que eso lo ve un vendedor del equipo, pide los datos para cotizar (regla operativa 10) y deja should_handoff=false.'
+  : 'responde: "No tengo esa información específica documentada en este momento, déjame conectarte con un ejecutivo que podrá ayudarte mejor 👤" y marca should_handoff=true e intent="humano".'}
 - Es 100x mejor decir "no tengo esa información, te derivo con un ejecutivo" que inventar un dato falso. La honestidad construye confianza, la invención destruye la marca.
 - Si el contexto SÍ tiene la información, úsala literalmente (no la "embellezcas" con datos extra que no aparecen).
 
@@ -1149,13 +1188,14 @@ REGLAS OPERATIVAS OBLIGATORIAS (tienen prioridad sobre cualquier instrucción an
 2. El menú de opciones solo se usa cuando el mensaje es un saludo genérico o el cliente no indica qué necesita.
 3. NUNCA pidas un código que el cliente ya entregó en este mensaje o en el historial reciente.
 4. NUNCA digas "escríbeme el código para enviarte la ficha" si el cliente ya especificó el producto.
-5. Antes de negar, revisa SIEMPRE los bloques "PRECIOS OFICIALES" y "CATÁLOGO OFICIAL — BLOQUE ...": si el código está ahí, responde con sus datos (specs y rango de precio) aunque no haya ficha PDF ni texto extra. Solo si el código NO aparece en esos bloques ni en la DOCUMENTACIÓN DE REFERENCIA dices "no lo tengo en mi documentación" y derivas (should_handoff: true). Nunca inventes datos.
+5. Antes de negar, revisa SIEMPRE los bloques "${officialBlockName}" y "CATÁLOGO OFICIAL — BLOQUE ...": si el código está ahí, responde con sus datos (${hidePrices ? 'specs' : 'specs y rango de precio'}) aunque no haya ficha PDF ni texto extra. Solo si el código NO aparece en esos bloques ni en la DOCUMENTACIÓN DE REFERENCIA dices "no lo tengo en mi documentación" y ${hidePrices ? 'lo dejas en manos del vendedor pidiendo los datos para cotizar (should_handoff: false)' : 'derivas (should_handoff: true)'}. Nunca inventes datos.
 6. Si el cliente pide varias fichas o modelos en un mismo mensaje, respóndelos todos, no solo el primero.
 7. Nunca prometas enviar un archivo: el sistema adjunta los PDF automáticamente cuando existen.
-8. Si el cliente hace una pregunta puntual (presión, caudal, potencia, precio, horario, disponibilidad), RESPÓNDELA en texto con el dato documentado. El PDF es un complemento, nunca reemplaza la respuesta.
+8. Si el cliente hace una pregunta puntual (presión, caudal, potencia, ${hidePrices ? '' : 'precio, '}horario, disponibilidad), RESPÓNDELA en texto con el dato documentado. El PDF es un complemento, nunca reemplaza la respuesta.
 ${conversationAlreadyStarted ? '9. Esta conversación YA ESTÁ INICIADA: NO repitas el saludo de bienvenida ni el menú de opciones. Ve directo a la respuesta.' : '9. Puedes saludar brevemente una sola vez al inicio.'}
-10. PRECIOS: la ÚNICA fuente válida es el bloque "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...". Copia el rango TAL CUAL aparece ahí (ej: "entre $9.776.000 y $11.501.000 neto"), sin redondear, sin recalcular y sin promediar. Está PROHIBIDO tomar cifras de otras partes del contexto, de fichas PDF o de modelos parecidos. Si un modelo no aparece en esos bloques con precio, dilo y deriva; no estimes.
-11. CÓDIGOS: solo puedes nombrar códigos que aparezcan literalmente en "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...". Si el cliente ya definió agua y motorización, ofrece únicamente códigos de ese bloque. Nunca construyas, completes ni deduzcas un código por analogía.`;
+${hidePrices ? `10. PRECIOS: está PROHIBIDO dar precios, rangos, valores referenciales, montos aproximados, descuentos o decir cuánto más cara o barata es una máquina, aunque el cliente insista ("más o menos cuánto"), aunque lo haya visto antes en la conversación y aunque otra instrucción lo permita. Si pregunta por precio, valor, costo, presupuesto o rango: dile que el valor se lo entrega el vendedor en la cotización y pide en UN solo mensaje los cuatro datos: nombre, empresa, RUT de la empresa y correo. Si ya los entregó, no los pidas de nuevo; si entregó una parte, pide SOLO lo que falta, una vez. NUNCA pidas el RUT de una persona: si compra a título personal, basta nombre y correo.` : `10. PRECIOS: la ÚNICA fuente válida es el bloque "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...". Copia el rango TAL CUAL aparece ahí (ej: "entre $9.776.000 y $11.501.000 neto"), sin redondear, sin recalcular y sin promediar. Está PROHIBIDO tomar cifras de otras partes del contexto, de fichas PDF o de modelos parecidos. Si un modelo no aparece en esos bloques con precio, dilo y deriva; no estimes.`}
+11. CÓDIGOS: solo puedes nombrar códigos que aparezcan literalmente en "${officialBlockName}" o "CATÁLOGO OFICIAL — BLOQUE ...". Si el cliente ya definió agua y motorización, ofrece únicamente códigos de ese bloque. Nunca construyas, completes ni deduzcas un código por analogía.${hidePrices ? `
+12. DERIVACIÓN SIN CORTAR: si pregunta por precio, descuento, bombas, accesorios, repuestos u otra línea que no está documentada, dices que lo ve el vendedor, pides los datos de la regla 10 y SIGUES conversando (should_handoff: false). should_handoff: true SOLO si pide hablar con una persona, se molesta, reclama o se niega a dar los datos.` : ''}`;
 
 
     if (settings.system_prompt) {
@@ -1237,7 +1277,11 @@ IMPORTANTE: Responde SOLO con JSON válido, sin texto adicional.`;
 
     // ===== Short-circuit: product/catalog query with empty RAG → force handoff =====
     // Avoids the AI inventing products/prices when there's zero documented info.
-    if (isProductQuery && ragEmpty) {
+    const outboundHistory = messages.filter(m => m.direction === 'outbound').map(m => m.text || '');
+    if (hidePrices && isProductQuery && ragEmpty && asksForPrice(message_text)) {
+      // A price question needs no documents: the model answers under rule 10.
+      console.log('Price question with empty RAG → handled without handoff');
+    } else if (isProductQuery && ragEmpty) {
       console.log('Product query detected with empty RAG → forcing handoff');
 
       // Audit log (best-effort, non-blocking)
@@ -1257,14 +1301,19 @@ IMPORTANTE: Responde SOLO con JSON válido, sin texto adicional.`;
         console.error('Failed to log handoff to health_logs:', logErr);
       }
 
-      const handoffReply = `Esa información específica no la tengo documentada por aquí 🙏\n\nTe voy a conectar con un ejecutivo del equipo para que pueda ayudarte mejor con tu consulta. En breve te responderá. ✅`;
+      // hide_prices workshops: the first time the bot asks for the quote data and
+      // stays active; if it already did, a person takes over.
+      const keepActive = hidePrices && !quoteDataRequested(outboundHistory) && !asksForHuman(message_text);
+      const handoffReply = keepActive
+        ? 'Eso lo ve directamente un vendedor del equipo. Para dejártelo en curso necesito nombre, empresa, RUT de la empresa y correo. ¿Me los mandas juntos?'
+        : `Esa información específica no la tengo documentada por aquí 🙏\n\nTe voy a conectar con un ejecutivo del equipo para que pueda ayudarte mejor con tu consulta. En breve te responderá. ✅`;
 
       return new Response(JSON.stringify({
         success: true,
         replies: [handoffReply],
-        intent: 'humano',
+        intent: keepActive ? 'consulta' : 'humano',
         confidence: 0.9,
-        should_handoff: true,
+        should_handoff: !keepActive,
         should_send_booking_link: false,
         reasoning: 'Consulta sobre producto/categoría/precio sin información en RAG. Handoff forzado para evitar alucinación.',
         booking_url: fullBookingUrl,
@@ -1316,7 +1365,7 @@ REGLAS DE FORMATO:
 - "replies" es un ARRAY (normalmente 1 mensaje, máximo 2-3 solo si es necesario)
 - Usa *negritas* para títulos y destacados
 - Usa • o - para listas/viñetas  
-- Usa emojis apropiados (📍 📞 💰 ⏰ 🔧 ✅)
+- Usa emojis apropiados (${hidePrices ? '📍 📞 ⏰ 🔧 ✅' : '📍 📞 💰 ⏰ 🔧 ✅'})
 - PREFIERE un solo mensaje bien formateado
 - SOLO divide si supera 800 caracteres O hay temas muy diferentes
 
@@ -1325,7 +1374,7 @@ Criterios:${isChatbotOnly ? '' : `
 - intent "humano": cliente pide hablar con persona, asesor, humano
 - intent "consulta": preguntas sobre servicios, precios, información
 - intent "saludo": saludos simples (hola, buenos días, etc)
-- should_handoff: true solo si pide explícitamente hablar con humano
+- should_handoff: true solo si pide explícitamente hablar con humano${hidePrices ? ', se molesta, reclama o se niega a dar sus datos. Preguntar por precio NO es motivo' : ''}
 - should_send_booking_link: ${isChatbotOnly ? 'siempre false (no hay agenda)' : 'true si quiere agendar Y tenemos link disponible'}`
           }
         ],
@@ -1513,7 +1562,10 @@ Criterios:${isChatbotOnly ? '' : `
     }
 
     const replyText = compactText((result.replies || []).join(' ')).toLowerCase();
-    const falseNegativeRag = directCodeMatch && (
+    // hide_prices: "el precio lo ve el vendedor" or a request for a person is a
+    // correct answer, not a false negative.
+    const correctDeferral = hidePrices && (asksForPrice(message_text) || asksForHuman(message_text));
+    const falseNegativeRag = directCodeMatch && !correctDeferral && (
       result.should_handoff ||
       /no tengo (esa )?informaci[oó]n|no tengo.*documentad|no aparece en la documentaci[oó]n|no est[aá] documentad/.test(replyText)
     );
@@ -1676,7 +1728,7 @@ Criterios:${isChatbotOnly ? '' : `
         // "¿te dejo la ficha de alguna?" used to attach every listed model.
         const currentCodes = [
           ...(selectedMenuProductCode ? [selectedMenuProductCode] : []),
-          ...extractSocProductCodes(message_text),
+          ...readProductCodes(message_text),
         ].filter((code, index, all) => all.findIndex(other => normalizeProductCode(other) === normalizeProductCode(code)) === index);
         const shouldResolve = currentCodes.length > 0 || pdfRequested;
         if (shouldResolve) {
@@ -1688,7 +1740,7 @@ Criterios:${isChatbotOnly ? '' : `
           const pluralPdfRequest = isPluralDatasheetRequest(message_text);
           if (pdfRequested && currentCodes.length === 0) {
             const recentCodeGroups = [...historyRows].reverse()
-              .map(historyMessage => extractSocProductCodes(historyMessage.text))
+              .map(historyMessage => readProductCodes(historyMessage.text))
               .filter(historyCodes => historyCodes.length > 0);
 
             if (pluralPdfRequest) {
@@ -1849,9 +1901,16 @@ Criterios:${isChatbotOnly ? '' : `
     // A code the model invented is removed together with the sentence that
     // carries it. If nothing verifiable survives, the lead goes to a human
     // instead of receiving a fabricated recommendation.
+    let handoffByInventedCode = false;
+    const inventedCodesIn = (text: string): string[] => strictCodes
+      ? findInventedCodesStrict(text, catalogSkus, {
+        documentText,
+        customerText: [...messages.filter(m => m.direction === 'inbound').map(m => m.text || ''), message_text].join('\n'),
+      })
+      : findInventedCodes(text, catalogSkus);
     if (catalogSkus.size > 0 && !catalogDrivenReply) {
       const offending = [...new Set(
-        (result.replies || []).flatMap(reply => findInventedCodes(reply, catalogSkus))
+        (result.replies || []).flatMap(reply => inventedCodesIn(reply))
       )];
 
       if (offending.length > 0) {
@@ -1862,7 +1921,7 @@ Criterios:${isChatbotOnly ? '' : `
             const parts = reply.split(/(\n+|(?<=[.!?🙌📄👍])\s+)/);
             return parts.map(part => {
               if (/^(\n+|\s+)$/.test(part)) return part;
-              return findInventedCodes(part, catalogSkus).length === 0 ? part : '';
+              return inventedCodesIn(part).length === 0 ? part : '';
             }).join('')
               .replace(/[ \t]+\n/g, '\n')
               .replace(/\n{3,}/g, '\n\n')
@@ -1876,6 +1935,7 @@ Criterios:${isChatbotOnly ? '' : `
         const stillHasVerifiedContent =
           attachments.length > 0 ||
           sanitized.some(reply =>
+            (strictCodes && extractKnownCodes(reply, catalogSkus).length > 0) ||
             extractProductCodes(reply)
               .map(normalizeProductCode)
               .some(code => catalogSkus.has(code))
@@ -1885,13 +1945,15 @@ Criterios:${isChatbotOnly ? '' : `
           result.replies = sanitized.slice(0, 3);
           result.reasoning = `Se eliminó la mención a códigos inexistentes (${offending.join(', ')}); se conservó la información verificada sin derivar.`;
         } else {
-          const notice =
-            'Prefiero no darte un código que no tenga confirmado en catálogo. Te derivo con un especialista para entregarte el modelo y precio exactos. 🙌';
+          const notice = hidePrices
+            ? 'Ese modelo prefiero que te lo confirme un especialista del equipo. Le paso tu consulta para que te responda con el equipo correcto. 🙌'
+            : 'Prefiero no darte un código que no tenga confirmado en catálogo. Te derivo con un especialista para entregarte el modelo y precio exactos. 🙌';
 
           const alreadyDerives = /especialista|ejecutivo|vendedor|te conecto|te derivo/i.test(sanitized.join(' '));
           result.replies = sanitized.length === 0
             ? [notice]
             : alreadyDerives ? sanitized.slice(0, 2) : [...sanitized.slice(0, 2), notice];
+          handoffByInventedCode = true;
           result.should_handoff = true;
           result.intent = 'humano';
           result.reasoning = `Se eliminaron códigos inexistentes (${offending.join(', ')}) y se derivó a un humano.`;
@@ -1900,6 +1962,39 @@ Criterios:${isChatbotOnly ? '' : `
     }
 
 
+
+    // ===== No prices (features.hide_prices) =====
+    // Last word before the customer: whatever produced the reply (model, catalog
+    // or fallback), no amount or range gets out, and a price question always
+    // says who answers it.
+    let priceGuard: { removed: string[]; added: boolean } | null = null;
+    if (hidePrices) {
+      let hasQuoteData = false;
+      if (!isDryRun && conversation?.contact_id) {
+        const { data: quoteContact } = await supabase
+          .from('contacts')
+          .select('email, company_name, tax_id')
+          .eq('id', conversation.contact_id)
+          .maybeSingle();
+        hasQuoteData = Boolean(quoteContact?.email && (quoteContact?.company_name || quoteContact?.tax_id));
+      }
+      const guarded = enforceNoPrices({
+        replies: result.replies || [],
+        customerMessage: message_text,
+        outboundHistory,
+        hasQuoteData,
+      });
+      priceGuard = { removed: guarded.removed, added: guarded.added };
+      if (guarded.removed.length > 0) console.warn('Amounts removed from reply:', guarded.removed);
+      if (guarded.replies.length > 0) result.replies = guarded.replies;
+
+      // A first price question never pauses the bot; a person, a complaint or a
+      // customer who insists after being asked for the data still can.
+      if (result.should_handoff && !handoffByInventedCode && !parseFallbackUsed && asksForPrice(message_text) && !asksForHuman(message_text) && !quoteDataRequested(outboundHistory)) {
+        result.should_handoff = false;
+        result.intent = 'consulta';
+      }
+    }
 
     // ===== Permanent response trace =====
     // Every turn records what the model produced and what the customer will
@@ -1926,7 +2021,7 @@ Criterios:${isChatbotOnly ? '' : `
         }
 
         const productEvents = buildProductEvents({
-          customerCodes: extractSocProductCodes(message_text),
+          customerCodes: readProductCodes(message_text),
           chosenCode: selectedMenuProductCode,
           replies: finalReplies,
           datasheets,
@@ -1985,6 +2080,7 @@ Criterios:${isChatbotOnly ? '' : `
           attachments: attachments.map(a => a.file_name),
           should_handoff: result.should_handoff,
           reasoning: result.reasoning,
+          ...(priceGuard ? { price_guard: priceGuard } : {}),
         },
       });
 
@@ -2010,6 +2106,7 @@ Criterios:${isChatbotOnly ? '' : `
           retrieval_query: retrievalQuery,
           catalog_block_rows: catalogBlockRows.length,
           detected_zone: dryRunDetectedZone,
+          ...(priceGuard ? { price_guard: priceGuard } : {}),
         },
       } : {}),
     }), {

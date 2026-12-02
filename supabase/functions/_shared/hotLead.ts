@@ -3,6 +3,8 @@
 //   · asked explicitly for a formal quote or to buy ("cotízame la MH130",
 //     "mándame la cotización", "la quiero"), with their exact words as evidence
 //   · left company or RUT to be quoted
+//   · left their email after the bot asked for the quote data (a person buying
+//     without a company has no company or RUT to give)
 // Picking a model from the menu, asking for a datasheet or a price, or a high
 // lead score are only context: they are listed in the request, never a trigger.
 
@@ -15,6 +17,7 @@ export interface HotLeadInput {
   taxId: string | null
   summary: string | null   // not used in the text: it goes stale
   skuLabels: Map<string, string>
+  quoteDataEmail?: string | null   // see quoteDataEmail()
 }
 
 export interface HotLeadQualification {
@@ -46,6 +49,22 @@ export function verifiedQuoteRequest(phrase: unknown, customerMessages: string[]
   return found ? trimmed.slice(0, 200) : null
 }
 
+// Email the customer wrote after the bot asked for name, company, RUT and email.
+export function quoteDataEmail(messages: Array<{ text: string | null; direction: string }>): string | null {
+  let asked = false
+  for (const message of messages) {
+    const text = message.text || ''
+    if (message.direction !== 'inbound') {
+      const words = ` ${normalizeText(text)} `
+      if (words.includes(' rut ') && words.includes(' empresa ') && / (correo|mail|email) /.test(words)) asked = true
+      continue
+    }
+    const email = asked ? text.match(/[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[a-z]{2,}/i)?.[0] : null
+    if (email) return email.toLowerCase()
+  }
+  return null
+}
+
 export function buildHotLeadQualification(input: HotLeadInput): HotLeadQualification | null {
   const label = (sku: string) => input.skuLabels.get(sku) ?? sku
   const skusOf = (type: string) => [...new Set(
@@ -57,6 +76,7 @@ export function buildHotLeadQualification(input: HotLeadInput): HotLeadQualifica
   if (quote) reasons.push({ rule: 'quote_requested', evidence: quote })
   const billingData = [input.companyName, input.taxId ? `RUT ${input.taxId}` : null].filter(Boolean).join(' · ')
   if (billingData) reasons.push({ rule: 'billing_data', company_name: input.companyName, tax_id: input.taxId })
+  if (reasons.length === 0 && input.quoteDataEmail) reasons.push({ rule: 'quote_data', email: input.quoteDataEmail })
   if (reasons.length === 0) return null
 
   // Short, plain text for the request card. The detail view renders the reasons
@@ -64,7 +84,8 @@ export function buildHotLeadQualification(input: HotLeadInput): HotLeadQualifica
   const chosen = skusOf('chosen')
   const interest = [...new Set([...chosen, ...skusOf('customer_asked'), ...skusOf('datasheet_sent'), ...skusOf('recommended')])]
   const lines = [
-    quote ? `Pidió cotizar por WhatsApp: “${quote}”` : `Dejó sus datos para facturar (${billingData}).`,
+    quote ? `Pidió cotizar por WhatsApp: “${quote}”`
+      : billingData ? `Dejó sus datos para facturar (${billingData}).` : `Dejó sus datos para cotizar (${input.quoteDataEmail}).`,
     interest.length > 0 ? `Equipo: ${interest.slice(0, 2).map(label).join(', ')}${interest.length > 2 ? ` y ${interest.length - 2} más` : ''}.` : null,
   ].filter(Boolean)
 

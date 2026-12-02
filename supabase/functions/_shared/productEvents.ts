@@ -2,7 +2,7 @@
 // customer asked about, the bot showed, the customer picked, and whose datasheet
 // was sent. Only real catalog SKUs are recorded. Pure: the caller inserts them.
 
-import { extractQuotedCodes } from './catalog.ts'
+import { extractKnownCodes, extractQuotedCodes } from './catalog.ts'
 import { normalizeProductCode } from './datasheets.ts'
 
 export type ProductEventType = 'customer_asked' | 'recommended' | 'chosen' | 'datasheet_sent'
@@ -44,7 +44,7 @@ export function buildProductEvents(input: ProductEventInput): ProductEvent[] {
   const chosen = inCatalog(input.chosenCode)
   if (chosen) add('chosen', chosen)
 
-  for (const code of input.replies.flatMap((reply) => extractQuotedCodes(reply))) {
+  for (const code of input.replies.flatMap((reply) => [...extractQuotedCodes(reply), ...extractKnownCodes(reply, catalogSkus)])) {
     const sku = inCatalog(code)
     if (sku) add('recommended', sku)
   }

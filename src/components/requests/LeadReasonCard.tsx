@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 type Reason =
   | { rule: 'quote_requested'; evidence?: string }
   | { rule: 'billing_data'; company_name?: string | null; tax_id?: string | null }
+  | { rule: 'quote_data'; email?: string | null }
   | { rule: string };
 
 const EQUIPMENT_ORDER = ['chosen', 'customer_asked', 'datasheet_sent', 'recommended'] as const;
@@ -29,6 +30,7 @@ export function LeadReasonCard({ contactId, workshopId, qualification }: {
   const reasons = ((qualification as { reasons?: Reason[] } | null)?.reasons ?? []) as Reason[];
   const quote = reasons.find((r): r is { rule: 'quote_requested'; evidence?: string } => r.rule === 'quote_requested');
   const billing = reasons.find((r): r is { rule: 'billing_data'; company_name?: string | null; tax_id?: string | null } => r.rule === 'billing_data');
+  const quoteData = reasons.find((r): r is { rule: 'quote_data'; email?: string | null } => r.rule === 'quote_data');
 
   const { data: equipment } = useQuery({
     queryKey: ['lead-equipment', contactId],
@@ -82,6 +84,13 @@ export function LeadReasonCard({ contactId, workshopId, qualification }: {
             Dejó sus datos para facturar:{' '}
             <span className="font-medium">{[billing.company_name, billing.tax_id ? `RUT ${billing.tax_id}` : null].filter(Boolean).join(' · ')}</span>
           </p>
+        </div>
+      )}
+
+      {quoteData && (
+        <div className="flex gap-3">
+          <Receipt className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" />
+          <p className="text-sm">Dejó sus datos para cotizar{quoteData.email ? <>: <span className="font-medium">{quoteData.email}</span></> : '.'}</p>
         </div>
       )}
 
