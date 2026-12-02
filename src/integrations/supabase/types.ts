@@ -31,6 +31,7 @@ export type Database = {
           whatsapp_messages_sent: number
           workshop_id: string | null
         }
+        ComputedFields: never
         Insert: {
           ai_calls?: number
           ai_cost_usd?: number
@@ -99,6 +100,7 @@ export type Database = {
           user_agent: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           action_source: string
           action_token?: string | null
@@ -171,6 +173,7 @@ export type Database = {
           status: Database["public"]["Enums"]["appointment_status"]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           assigned_to_user_id?: string | null
           cancel_token?: string | null
@@ -265,6 +268,7 @@ export type Database = {
           updated_at: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           confirm_24h?: boolean
           followup_no_booking?: boolean
@@ -326,6 +330,7 @@ export type Database = {
           subscription_id: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_clp?: number | null
           amount_usd?: number | null
@@ -389,6 +394,7 @@ export type Database = {
           reason: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -443,6 +449,7 @@ export type Database = {
           total_pages: number | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           chunk_count?: number | null
           created_at?: string | null
@@ -509,6 +516,7 @@ export type Database = {
           metadata: Json | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           chunk_index: number
           content: string
@@ -575,6 +583,7 @@ export type Database = {
           urgency_rules_json: Json | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           business_description?: string | null
           faq_json?: Json | null
@@ -641,6 +650,7 @@ export type Database = {
           user_id: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id?: string | null
           contact_id?: string | null
@@ -720,6 +730,7 @@ export type Database = {
           user_id: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           alert_key: string
           created_at?: string
@@ -795,6 +806,7 @@ export type Database = {
           vat_rate: number
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           business_closes_at?: string
@@ -883,7 +895,7 @@ export type Database = {
       }
       contact_emails: {
         Row: {
-          attachments: Json
+          attachments: NonNullable<Json>
           body_text: string
           cc_addresses: string[]
           contact_id: string
@@ -908,8 +920,9 @@ export type Database = {
           to_addresses: string[]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           body_text?: string
           cc_addresses?: string[]
           contact_id: string
@@ -935,7 +948,7 @@ export type Database = {
           workshop_id: string
         }
         Update: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           body_text?: string
           cc_addresses?: string[]
           contact_id?: string
@@ -1028,7 +1041,7 @@ export type Database = {
           detected_intent: string | null
           did_schedule: boolean | null
           email: string | null
-          field_sources: Json
+          field_sources: NonNullable<Json>
           id: string
           instagram_id: string | null
           intent_confidence: number | null
@@ -1054,6 +1067,7 @@ export type Database = {
           workshop_id: string
           zone: string | null
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean | null
           closed_at?: string | null
@@ -1062,7 +1076,7 @@ export type Database = {
           detected_intent?: string | null
           did_schedule?: boolean | null
           email?: string | null
-          field_sources?: Json
+          field_sources?: NonNullable<Json>
           id?: string
           instagram_id?: string | null
           intent_confidence?: number | null
@@ -1096,7 +1110,7 @@ export type Database = {
           detected_intent?: string | null
           did_schedule?: boolean | null
           email?: string | null
-          field_sources?: Json
+          field_sources?: NonNullable<Json>
           id?: string
           instagram_id?: string | null
           intent_confidence?: number | null
@@ -1151,17 +1165,18 @@ export type Database = {
           contact_id: string
           conversation_id: string
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           event_type: string
           id: string
           sku_normalized: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_id: string
           conversation_id: string
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           event_type: string
           id?: string
           sku_normalized?: string | null
@@ -1171,7 +1186,7 @@ export type Database = {
           contact_id?: string
           conversation_id?: string
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           event_type?: string
           id?: string
           sku_normalized?: string | null
@@ -1220,7 +1235,7 @@ export type Database = {
           ai_summary: string | null
           assigned_to_user_id: string | null
           bot_paused: boolean | null
-          bot_state: Json
+          bot_state: NonNullable<Json>
           contact_id: string
           created_at: string
           id: string
@@ -1230,11 +1245,12 @@ export type Database = {
           status: Database["public"]["Enums"]["conversation_status"]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           ai_summary?: string | null
           assigned_to_user_id?: string | null
           bot_paused?: boolean | null
-          bot_state?: Json
+          bot_state?: NonNullable<Json>
           contact_id: string
           created_at?: string
           id?: string
@@ -1248,7 +1264,7 @@ export type Database = {
           ai_summary?: string | null
           assigned_to_user_id?: string | null
           bot_paused?: boolean | null
-          bot_state?: Json
+          bot_state?: NonNullable<Json>
           contact_id?: string
           created_at?: string
           id?: string
@@ -1307,6 +1323,7 @@ export type Database = {
           status: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id: string
           email_to: string
@@ -1378,6 +1395,7 @@ export type Database = {
           unanswered: string[]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           answered?: string | null
           contact_email_id: string
@@ -1474,6 +1492,7 @@ export type Database = {
           resolved_by: string | null
           workshop_id: string | null
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -1541,6 +1560,7 @@ export type Database = {
           updated_at: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -1602,6 +1622,7 @@ export type Database = {
           status: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id?: string | null
           contact_id?: string | null
@@ -1694,6 +1715,7 @@ export type Database = {
           workshop_id: string
           zone: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -1765,6 +1787,7 @@ export type Database = {
           wizard_current_step: number | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           buffer_minutes?: number | null
           business_name?: string | null
@@ -1849,6 +1872,7 @@ export type Database = {
           sort_order: number | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -1907,6 +1931,7 @@ export type Database = {
           sort_order: number | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -1970,6 +1995,7 @@ export type Database = {
           useful: boolean
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           comment?: string | null
           created_at?: string
@@ -2008,7 +2034,7 @@ export type Database = {
       lead_call_guides: {
         Row: {
           contact_id: string
-          content: Json
+          content: NonNullable<Json>
           generated_at: string
           generated_by: string | null
           id: string
@@ -2017,9 +2043,10 @@ export type Database = {
           service_request_id: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_id: string
-          content: Json
+          content: NonNullable<Json>
           generated_at?: string
           generated_by?: string | null
           id?: string
@@ -2030,7 +2057,7 @@ export type Database = {
         }
         Update: {
           contact_id?: string
-          content?: Json
+          content?: NonNullable<Json>
           generated_at?: string
           generated_by?: string | null
           id?: string
@@ -2106,6 +2133,7 @@ export type Database = {
           superseded_at: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           action_type: string
@@ -2218,6 +2246,7 @@ export type Database = {
           utm_medium: string | null
           utm_source: string | null
         }
+        ComputedFields: never
         Insert: {
           company?: string | null
           created_at?: string
@@ -2274,6 +2303,7 @@ export type Database = {
           message_count: number
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           batch_started_at?: string
           conversation_id: string
@@ -2338,6 +2368,7 @@ export type Database = {
           text: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           channel?: string
           conversation_id: string
@@ -2404,6 +2435,7 @@ export type Database = {
           top_intents: Json | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointments_count?: number | null
           avg_response_time_minutes?: number | null
@@ -2471,6 +2503,7 @@ export type Database = {
           user_id: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id?: string | null
           created_at?: string
@@ -2545,6 +2578,7 @@ export type Database = {
           recorded_by: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_clp: number
           created_at?: string | null
@@ -2612,6 +2646,7 @@ export type Database = {
           name: string
           price_clp: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -2642,6 +2677,7 @@ export type Database = {
           total_whatsapp_cost_usd: number
           total_workshops: number
         }
+        ComputedFields: never
         Insert: {
           active_workshops?: number
           created_at?: string
@@ -2688,7 +2724,9 @@ export type Database = {
           updated_at: string
           water_type: string | null
           workshop_id: string
+          catalog_line_description: string | null
         }
+        ComputedFields: "catalog_line_description"
         Insert: {
           created_at?: string
           datasheet_file?: string | null
@@ -2765,6 +2803,7 @@ export type Database = {
           workshop_id: string | null
           zone: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -2841,6 +2880,7 @@ export type Database = {
           use_type: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           confidence?: number | null
@@ -2904,13 +2944,14 @@ export type Database = {
           unit_price: number
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
           discount_pct?: number
-          gross_amount?: number | null
+          gross_amount?: never
           id?: string
-          line_total?: number | null
+          line_total?: never
           position?: number
           price_max?: number | null
           price_min?: number | null
@@ -2926,9 +2967,9 @@ export type Database = {
           created_at?: string
           description?: string
           discount_pct?: number
-          gross_amount?: number | null
+          gross_amount?: never
           id?: string
-          line_total?: number | null
+          line_total?: never
           position?: number
           price_max?: number | null
           price_min?: number | null
@@ -3014,6 +3055,7 @@ export type Database = {
           void_reason: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           client_address?: string | null
           client_company?: string | null
@@ -3186,6 +3228,7 @@ export type Database = {
           template_name: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id?: string | null
           contact_id?: string | null
@@ -3235,6 +3278,7 @@ export type Database = {
           updated_at: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           content?: string
@@ -3309,6 +3353,7 @@ export type Database = {
           urgency: Database["public"]["Enums"]["request_urgency"]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           assigned_at?: string | null
@@ -3437,6 +3482,7 @@ export type Database = {
           user_id: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           access_token?: string | null
           connected_at?: string
@@ -3513,6 +3559,7 @@ export type Database = {
           status: Database["public"]["Enums"]["subscription_status"]
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ends_at?: string | null
@@ -3577,6 +3624,7 @@ export type Database = {
           type: string
           workshop_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -3638,6 +3686,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -3662,6 +3711,7 @@ export type Database = {
           session_id: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           bot_reply_preview?: string | null
           created_at?: string
@@ -3734,6 +3784,7 @@ export type Database = {
           updated_at: string | null
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           billing_contact_email?: string | null
           billing_contact_name?: string | null
@@ -3821,6 +3872,7 @@ export type Database = {
           updated_at: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           access_token?: string | null
           connected_at?: string
@@ -3883,6 +3935,7 @@ export type Database = {
           updated_at: string
           workshop_id: string
         }
+        ComputedFields: never
         Insert: {
           aliases?: string[]
           color?: string
@@ -3954,7 +4007,7 @@ export type Database = {
           email_reminders_enabled: boolean | null
           email_sender_name: string | null
           email_use_branding: boolean | null
-          features: Json
+          features: NonNullable<Json>
           gmail_connected: boolean | null
           gmail_connected_at: string | null
           gmail_email: string | null
@@ -3985,6 +4038,7 @@ export type Database = {
           whatsapp_provider: string
           whatsapp_verify_token: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           admin_notification_email?: string | null
@@ -4005,7 +4059,7 @@ export type Database = {
           email_reminders_enabled?: boolean | null
           email_sender_name?: string | null
           email_use_branding?: boolean | null
-          features?: Json
+          features?: NonNullable<Json>
           gmail_connected?: boolean | null
           gmail_connected_at?: string | null
           gmail_email?: string | null
@@ -4056,7 +4110,7 @@ export type Database = {
           email_reminders_enabled?: boolean | null
           email_sender_name?: string | null
           email_use_branding?: boolean | null
-          features?: Json
+          features?: NonNullable<Json>
           gmail_connected?: boolean | null
           gmail_connected_at?: string | null
           gmail_email?: string | null
@@ -4112,6 +4166,7 @@ export type Database = {
             | null
           whatsapp_connected: boolean | null
         }
+        ComputedFields: never
         Relationships: []
       }
       workshops_safe: {
@@ -4163,6 +4218,7 @@ export type Database = {
           whatsapp_phone_number_id: string | null
           whatsapp_provider: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           admin_notification_email?: string | null
@@ -4274,7 +4330,12 @@ export type Database = {
         Returns: boolean
       }
       catalog_line_description: {
-        Args: { _row: Database["public"]["Tables"]["product_catalog"]["Row"] }
+        Args: {
+          _row: Omit<
+            Database["public"]["Tables"]["product_catalog"]["Row"],
+            Database["public"]["Tables"]["product_catalog"]["ComputedFields"]
+          >
+        }
         Returns: string
       }
       close_quote: {
@@ -4292,7 +4353,7 @@ export type Database = {
         Returns: Json
       }
       commercial_facts: { Args: { _scope?: string }; Returns: Json }
-      commercial_interested: { Args: never; Returns: Json }
+      commercial_interested: { Args: Record<PropertyKey, never>; Returns: Json }
       commercial_lead_inbox: {
         Args: { _days?: number; _scope?: string; _staff?: string }
         Returns: Json
@@ -4339,8 +4400,11 @@ export type Database = {
         Args: { _service_request_id: string }
         Returns: Json
       }
-      current_staff_zone: { Args: never; Returns: string }
-      disconnect_my_mailbox: { Args: never; Returns: boolean }
+      current_staff_zone: { Args: Record<PropertyKey, never>; Returns: string }
+      disconnect_my_mailbox: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       emit_commercial_notice: {
         Args: {
           _keys: string[]
@@ -4457,7 +4521,7 @@ export type Database = {
           slug: string
         }[]
       }
-      get_superadmin_kpis: { Args: never; Returns: Json }
+      get_superadmin_kpis: { Args: Record<PropertyKey, never>; Returns: Json }
       get_user_workshop_id: { Args: { _user_id: string }; Returns: string }
       get_workshop_credential_status: {
         Args: { _workshop_id: string }
@@ -4560,7 +4624,10 @@ export type Database = {
       }
       next_action_followed: {
         Args: {
-          _a: Database["public"]["Tables"]["lead_next_actions"]["Row"]
+          _a: Omit<
+            Database["public"]["Tables"]["lead_next_actions"]["Row"],
+            Database["public"]["Tables"]["lead_next_actions"]["ComputedFields"]
+          >
           _tz: string
         }
         Returns: boolean
@@ -4571,7 +4638,10 @@ export type Database = {
           id: string
         }[]
       }
-      rebuild_workshops_safe_view: { Args: never; Returns: undefined }
+      rebuild_workshops_safe_view: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       revise_quote: { Args: { _quote_id: string }; Returns: Json }
       run_commercial_alerts: { Args: { _now?: string }; Returns: Json }
       save_next_action: {
