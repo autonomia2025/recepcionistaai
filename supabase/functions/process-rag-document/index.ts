@@ -6,6 +6,23 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// ===== JSZip loader =====
+// esm.sh exposes jszip's class directly, so the type checker cannot see a
+// `default` export even though it exists at runtime. Resolve it here and keep a
+// typed surface for the document extractors below.
+type JSZipEntry = { async(type: 'string'): Promise<string> };
+type JSZipArchive = { files: Record<string, JSZipEntry> };
+type JSZipFactory = { loadAsync(data: Uint8Array): Promise<JSZipArchive> };
+
+async function loadJSZip(): Promise<JSZipFactory> {
+  const mod = (await import("https://esm.sh/jszip@3.10.1")) as unknown as Record<string, unknown>;
+  const factory = (mod.default ?? mod) as JSZipFactory | undefined;
+  if (!factory || typeof factory.loadAsync !== 'function') {
+    throw new Error('No se pudo cargar la librería para leer archivos comprimidos');
+  }
+  return factory;
+}
+
 // ===== PDF helpers =====
 
 // Convert Uint8Array to base64 in chunks (avoids stack overflow on large buffers)
@@ -136,7 +153,7 @@ async function extractTextFromPDF(
 // Extract text from Word documents (DOCX) using JSZip
 async function extractTextFromWord(buffer: Uint8Array): Promise<string> {
   try {
-    const JSZip = (await import("https://esm.sh/jszip@3.10.1")).default;
+    const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buffer);
 
     // DOCX stores content in word/document.xml
@@ -150,7 +167,7 @@ async function extractTextFromWord(buffer: Uint8Array): Promise<string> {
     // Extract text from <w:t> tags (Word text elements)
     const textMatches = content.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) || [];
     const text = textMatches
-      .map(match => match.replace(/<\/?w:t[^>]*>/g, ''))
+      .map((match: string) => match.replace(/<\/?w:t[^>]*>/g, ''))
       .join(' ');
 
     // Also handle paragraph breaks
@@ -164,7 +181,7 @@ async function extractTextFromWord(buffer: Uint8Array): Promise<string> {
 // Extract text from Excel (XLSX) using JSZip - full row-by-row extraction
 async function extractTextFromExcel(buffer: Uint8Array): Promise<string> {
   try {
-    const JSZip = (await import("https://esm.sh/jszip@3.10.1")).default;
+    const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buffer);
 
     // 1. Build shared strings lookup
@@ -176,7 +193,7 @@ async function extractTextFromExcel(buffer: Uint8Array): Promise<string> {
       const siMatches = content.match(/<si>([\s\S]*?)<\/si>/g) || [];
       for (const si of siMatches) {
         const tMatches = si.match(/<t[^>]*>([^<]*)<\/t>/g) || [];
-        const combined = tMatches.map(t => t.replace(/<\/?t[^>]*>/g, '')).join('');
+        const combined = tMatches.map((t: string) => t.replace(/<\/?t[^>]*>/g, '')).join('');
         sharedStrings.push(combined);
       }
     }
@@ -266,7 +283,7 @@ async function extractTextFromExcel(buffer: Uint8Array): Promise<string> {
 // Extract text from PowerPoint (PPTX) using JSZip
 async function extractTextFromPowerPoint(buffer: Uint8Array): Promise<string> {
   try {
-    const JSZip = (await import("https://esm.sh/jszip@3.10.1")).default;
+    const JSZip = await loadJSZip();
     const zip = await JSZip.loadAsync(buffer);
 
     const textParts: string[] = [];
@@ -282,8 +299,8 @@ async function extractTextFromPowerPoint(buffer: Uint8Array): Promise<string> {
       // Extract text from <a:t> tags (PowerPoint text elements)
       const textMatches = content.match(/<a:t>([^<]*)<\/a:t>/g) || [];
       const slideText = textMatches
-        .map(match => match.replace(/<\/?a:t>/g, ''))
-        .filter(text => text.trim())
+        .map((match: string) => match.replace(/<\/?a:t>/g, ''))
+        .filter((text: string) => text.trim())
         .join(' ');
 
       if (slideText.trim()) {
