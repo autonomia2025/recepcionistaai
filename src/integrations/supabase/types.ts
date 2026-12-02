@@ -2610,6 +2610,122 @@ export type Database = {
           },
         ]
       }
+      parts_catalog: {
+        Row: {
+          brand: string | null
+          code: string
+          code_normalized: string
+          connections: string | null
+          created_at: string
+          datasheet_blocked: boolean
+          datasheet_file: string | null
+          equivalent_codes: string[]
+          family: string
+          flow_lmin: number | null
+          id: string
+          internal_description: string | null
+          kind: string
+          manufacturer_code: string | null
+          model: string | null
+          name: string | null
+          nozzle_size: string | null
+          part_type: string | null
+          phase: number | null
+          pressure_bar: number | null
+          publishable: boolean
+          publishable_note: string | null
+          source_file: string | null
+          specs: NonNullable<Json>
+          temp_max: number | null
+          updated_at: string
+          used_in: string[]
+          workshop_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string | null
+          code: string
+          code_normalized: string
+          connections?: string | null
+          created_at?: string
+          datasheet_blocked?: boolean
+          datasheet_file?: string | null
+          equivalent_codes?: string[]
+          family: string
+          flow_lmin?: number | null
+          id?: string
+          internal_description?: string | null
+          kind: string
+          manufacturer_code?: string | null
+          model?: string | null
+          name?: string | null
+          nozzle_size?: string | null
+          part_type?: string | null
+          phase?: number | null
+          pressure_bar?: number | null
+          publishable?: boolean
+          publishable_note?: string | null
+          source_file?: string | null
+          specs?: NonNullable<Json>
+          temp_max?: number | null
+          updated_at?: string
+          used_in?: string[]
+          workshop_id: string
+        }
+        Update: {
+          brand?: string | null
+          code?: string
+          code_normalized?: string
+          connections?: string | null
+          created_at?: string
+          datasheet_blocked?: boolean
+          datasheet_file?: string | null
+          equivalent_codes?: string[]
+          family?: string
+          flow_lmin?: number | null
+          id?: string
+          internal_description?: string | null
+          kind?: string
+          manufacturer_code?: string | null
+          model?: string | null
+          name?: string | null
+          nozzle_size?: string | null
+          part_type?: string | null
+          phase?: number | null
+          pressure_bar?: number | null
+          publishable?: boolean
+          publishable_note?: string | null
+          source_file?: string | null
+          specs?: NonNullable<Json>
+          temp_max?: number | null
+          updated_at?: string
+          used_in?: string[]
+          workshop_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "parts_catalog_workshop_id_fkey"
+            columns: ["workshop_id"]
+            isOneToOne: false
+            referencedRelation: "superadmin_workshops_view"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "parts_catalog_workshop_id_fkey"
+            columns: ["workshop_id"]
+            isOneToOne: false
+            referencedRelation: "workshops"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "parts_catalog_workshop_id_fkey"
+            columns: ["workshop_id"]
+            isOneToOne: false
+            referencedRelation: "workshops_safe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payment_records: {
         Row: {
           amount_clp: number
@@ -2762,9 +2878,12 @@ export type Database = {
           id: string
           is_active: boolean
           motor_type: string | null
+          nozzle_size: string | null
+          outlet_connection: string | null
           pressure_bar: string | null
           price_max: number | null
           price_min: number | null
+          replaced_by: string | null
           sku: string
           sku_normalized: string
           source_file: string | null
@@ -2783,9 +2902,12 @@ export type Database = {
           id?: string
           is_active?: boolean
           motor_type?: string | null
+          nozzle_size?: string | null
+          outlet_connection?: string | null
           pressure_bar?: string | null
           price_max?: number | null
           price_min?: number | null
+          replaced_by?: string | null
           sku: string
           sku_normalized: string
           source_file?: string | null
@@ -2802,9 +2924,12 @@ export type Database = {
           id?: string
           is_active?: boolean
           motor_type?: string | null
+          nozzle_size?: string | null
+          outlet_connection?: string | null
           pressure_bar?: string | null
           price_max?: number | null
           price_min?: number | null
+          replaced_by?: string | null
           sku?: string
           sku_normalized?: string
           source_file?: string | null
