@@ -13,13 +13,17 @@ import {
   fetchCatalogBlock,
   fetchCatalogBySkus,
   fetchCatalogSkuSet,
+  fetchRetiredSkus,
   findInventedCodes,
   findInventedCodesStrict,
+  findRetiredOffers,
   formatCatalogLine,
   formatCatalogLineWithoutPrice,
   mapMotorType,
   mapWaterType,
   mergeKnownCodes,
+  retiredNotice,
+  retiredReply,
 } from "../_shared/catalog.ts";
 import {
   asksForHuman,
@@ -990,11 +994,17 @@ serve(async (req) => {
     let coldWaterBlockRows: CatalogRow[] = [];
     let priceBlock = '';
     let catalogSkus: Set<string> = new Set();
+    let retiredSkus: Set<string> = new Set();
+    let retiredAsked: string[] = [];
     const readProductCodes = (text: string): string[] => strictCodes
       ? mergeKnownCodes(text, extractSocProductCodes(text), catalogSkus)
       : extractSocProductCodes(text);
     try {
       catalogSkus = await fetchCatalogSkuSet(supabase, workshop_id);
+      if (strictCodes) {
+        retiredSkus = await fetchRetiredSkus(supabase, workshop_id);
+        retiredAsked = extractKnownCodes(message_text, retiredSkus);
+      }
 
       if (catalogSkus.size > 0) {
         // Codes with a dot or an unusual shape (PWPP200/41.STR) are read whole.
@@ -1014,6 +1024,8 @@ serve(async (req) => {
               : `PRECIOS OFICIALES (fuente única: catálogo interno; es la ÚNICA cifra válida, ignora cualquier otro número del contexto):\n`) +
             `${priceRows.map(formatCatalogRow).join('\n')}\n\n`;
         }
+
+        if (retiredAsked.length > 0) priceBlock = retiredNotice(retiredAsked) + priceBlock;
 
         const motorType = mapMotorType(conversationState.motor);
         const waterType = mapWaterType(conversationState.agua);
@@ -1059,9 +1071,12 @@ serve(async (req) => {
     let documentText = '';
     try {
       const rawMatches = await searchKnowledge(supabase, lovableApiKey, workshop_id, retrievalQuery);
-      const knowledgeMatches = hidePrices
-        ? (rawMatches || []).map(match => ({ ...match, content: redactPrices(match.content || '') }))
+      const currentMatches = retiredSkus.size > 0
+        ? (rawMatches || []).filter(match => extractKnownCodes(`${(match.file_name || '').replace(/\.pdf$/i, '')}\n${match.content || ''}`, retiredSkus).length === 0)
         : rawMatches;
+      const knowledgeMatches = hidePrices
+        ? (currentMatches || []).map(match => ({ ...match, content: redactPrices(match.content || '') }))
+        : currentMatches;
       documentText = (knowledgeMatches || []).map(match => match.content || '').join('\n');
 
       if (knowledgeMatches && knowledgeMatches.length > 0) {
@@ -1902,9 +1917,23 @@ Criterios:${isChatbotOnly ? '' : `
     // carries it. If nothing verifiable survives, the lead goes to a human
     // instead of receiving a fabricated recommendation.
     let handoffByInventedCode = false;
+
+    // The customer asked for retired equipment and the model offered it anyway.
+    if (retiredAsked.length > 0 && (result.replies || []).some(reply => findRetiredOffers(reply, retiredSkus).length > 0)) {
+      result.replies = attachments.length > 0
+        ? [retiredReply(retiredAsked), ...(result.replies || []).filter(reply => extractKnownCodes(reply, retiredSkus).length === 0)].slice(0, 3)
+        : [retiredReply(retiredAsked)];
+      if (!asksForHuman(message_text)) {
+        result.should_handoff = false;
+        result.intent = 'consulta';
+      }
+      result.reasoning = `Equipo retirado del catálogo (${retiredAsked.join(', ')}): se informó que ya no se ofrece.`;
+    }
+
     const inventedCodesIn = (text: string): string[] => strictCodes
       ? findInventedCodesStrict(text, catalogSkus, {
         documentText,
+        retiredSkus,
         customerText: [...messages.filter(m => m.direction === 'inbound').map(m => m.text || ''), message_text].join('\n'),
       })
       : findInventedCodes(text, catalogSkus);

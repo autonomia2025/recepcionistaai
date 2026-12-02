@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeRows, extractKnownCodes, findInventedCodesStrict, mergeKnownCodes } from "../../supabase/functions/_shared/catalog.ts";
+import { findRetiredOffers, retiredReply, activeRows, extractKnownCodes, findInventedCodesStrict, mergeKnownCodes } from "../../supabase/functions/_shared/catalog.ts";
 import { normalizeProductCode } from "../../supabase/functions/_shared/datasheets.ts";
 
 const SKUS = ["SOC250/15ACB", "SOC170-13EF", "E250-15", "NEWEN-AUTO250/15AFD-AR-TO", "PWPP200/41.STR", "TX1318000"];
@@ -8,6 +8,26 @@ const known = new Set(SKUS.map(normalizeProductCode));
 it("un equipo retirado no existe para el bot; sin la columna todo sigue activo", () => {
   expect(activeRows([{ sku: "A", is_active: true }, { sku: "B", is_active: false }, { sku: "C" }]).map(r => r.sku)).toEqual(["A", "C"]);
   expect(activeRows(null)).toEqual([]);
+});
+
+describe("equipos retirados", () => {
+  const retired = new Set(["ABC10012EFAR"]);
+  const current = new Set(["ABC12011EFAR"]);
+  it("no se ofrecen aunque un documento todavía los nombre", () => {
+    const text = "Sí, la tenemos disponible. La *ABC100/12EF-AR* trabaja con 100 bar.";
+    expect(findRetiredOffers(text, retired)).toEqual(["ABC100/12EF-AR"]);
+    expect(findInventedCodesStrict(text, current, { documentText: text, customerText: "tienen la ABC100/12EF-AR?", retiredSkus: retired })).toEqual(["ABC100/12EF-AR"]);
+    expect(findRetiredOffers("No te preocupes, la abc100 12ef-ar sirve.", retired)).toHaveLength(1);
+  });
+  it("decir que ya no está sí se permite", () => {
+    for (const text of ["La ABC100/12EF-AR ya no está en catálogo.", "No la tenemos: la ABC100/12EF-AR fue retirada. Está la ABC120/11EF-AR.", retiredReply(["ABC100/12EF-AR"])]) {
+      expect(findRetiredOffers(text, retired)).toEqual([]);
+      expect(findInventedCodesStrict(text, current, { retiredSkus: retired })).toEqual([]);
+    }
+  });
+  it("sin retirados no cambia nada", () => {
+    expect(findRetiredOffers("La ABC100/12EF-AR", new Set())).toEqual([]);
+  });
 });
 
 describe("filtro estricto de códigos (solo módulo comercial)", () => {

@@ -139,6 +139,22 @@ export async function fetchCatalogSkuSet(supabase: any, workshopId: string): Pro
   return new Set(activeRows(data as Array<{ sku_normalized: string }>).map(r => r.sku_normalized));
 }
 
+// deno-lint-ignore no-explicit-any
+export async function fetchRetiredSkus(supabase: any, workshopId: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('product_catalog')
+    .select('sku_normalized')
+    .eq('workshop_id', workshopId)
+    .eq('is_active', false)
+    .limit(5000);
+
+  if (error) {
+    console.error('Retired SKU lookup failed:', error);
+    return new Set();
+  }
+  return new Set(((data || []) as Array<{ sku_normalized: string }>).map(r => r.sku_normalized));
+}
+
 // Codes as they are written in a reply: at least two letters followed by digits
 // (SOC250/15ACD-C2, PWGB200-15T, TX1318000, MH120-10M...). Plain measurements
 // ("250 bar", "15 L/min") never match.
@@ -231,6 +247,20 @@ const SINGLE_LETTER_CODE_RE = /(?<![A-Z0-9/\-.])[A-Z]\d{3}-\d{1,2}[A-Z0-9]*(?![A
 const FAMILY_CODE_RE = /^[A-Z]+(?:-[A-Z]+)?\d+(?:[/-]\d+)?$/;
 const DENIAL_RE = /\bNO\s+(?:LA\s+|LO\s+|ME\s+|TE\s+|ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|CORRESPONDE)|\bYA\s+NO\b|DESCONTINUAD|REEMPLAZ|\bRETIRAD/;
 
+const RETIRED_DENIAL_RE = /\bYA\s+NO\b|\bNO\s+(?:[A-Z]+\s+){0,2}?(?:ESTA|APARECE|FIGURA|EXISTE|TENGO|TENEMOS|MANEJ|VEND|OFREC|TRABAJ|DISPON|CONTAMOS)|DESCONTINUAD|REEMPLAZ|\bRETIRAD/;
+
+// Retired codes a text presents as if they were still on offer.
+export function findRetiredOffers(text: string, retiredSkus: Set<string>): string[] {
+  const codes = extractKnownCodes(text, retiredSkus);
+  return codes.length > 0 && !RETIRED_DENIAL_RE.test(plainUpper(text)) ? codes : [];
+}
+
+export const retiredNotice = (codes: string[]): string =>
+  `EQUIPO RETIRADO DEL CATÁLOGO: ${codes.join(', ')}. Ya no se ofrece. Dile al cliente que ya no está en el catálogo vigente, no des sus datos ni su ficha, y ayúdalo a elegir un equipo actual.\n\n`;
+
+export const retiredReply = (codes: string[]): string =>
+  `${codes.length > 1 ? 'Esos equipos' : 'Ese equipo'} (${codes.map(code => `*${code}*`).join(', ')}) ya no ${codes.length > 1 ? 'están' : 'está'} en nuestro catálogo vigente. Cuéntame qué necesitas lavar y te recomiendo uno actual que te sirva.`;
+
 // Layer C, strict version: same rule (every code must exist in the catalog)
 // without treating as invented the real codes with an unusual shape, families
 // of real codes, components named in the documents (a pump model) or the
@@ -238,25 +268,28 @@ const DENIAL_RE = /\bNO\s+(?:LA\s+|LO\s+|ME\s+|TE\s+|ESTA|APARECE|FIGURA|EXISTE|
 export function findInventedCodesStrict(
   text: string,
   knownSkus: Set<string>,
-  context: { documentText?: string; customerText?: string } = {},
+  context: { documentText?: string; customerText?: string; retiredSkus?: Set<string> } = {},
 ): string[] {
   if (knownSkus.size === 0) return [];
+  // Retired equipment is never excused by a document that still names it.
+  const retired = context.retiredSkus?.size ? findRetiredOffers(text, context.retiredSkus) : [];
   let plain = plainUpper(text);
   for (const token of knownTokens(plain, knownSkus)) {
     plain = plain.slice(0, token.start) + ' '.repeat(token.end - token.start) + plain.slice(token.end);
   }
   const candidates = [...new Set([...extractQuotedCodes(plain), ...(plain.match(SINGLE_LETTER_CODE_RE) || [])])];
-  if (candidates.length === 0) return [];
+  if (candidates.length === 0) return retired;
 
   const documentCodes = new Set(codeTokens(plainUpper(context.documentText || '')).map(t => normalizeProductCode(t.text)));
   const customerCodes = new Set(codeTokens(plainUpper(context.customerText || '')).map(t => normalizeProductCode(t.text)));
   const denies = DENIAL_RE.test(plain);
 
-  return candidates.filter(code => {
+  const invented = candidates.filter(code => {
     const normalized = normalizeProductCode(code);
-    if (knownSkus.has(normalized)) return false;
+    if (knownSkus.has(normalized) || context.retiredSkus?.has(normalized)) return false;
     if (FAMILY_CODE_RE.test(code) && [...knownSkus].some(sku => sku.startsWith(normalized))) return false;
     if (documentCodes.has(normalized)) return false;
     return !(denies && customerCodes.has(normalized));
   });
+  return [...new Set([...retired, ...invented])];
 }
