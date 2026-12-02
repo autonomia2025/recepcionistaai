@@ -2760,6 +2760,7 @@ export type Database = {
           datasheet_number: number | null
           flow_lmin: string | null
           id: string
+          is_active: boolean
           motor_type: string | null
           pressure_bar: string | null
           price_max: number | null
@@ -2780,6 +2781,7 @@ export type Database = {
           datasheet_number?: number | null
           flow_lmin?: string | null
           id?: string
+          is_active?: boolean
           motor_type?: string | null
           pressure_bar?: string | null
           price_max?: number | null
@@ -2798,6 +2800,7 @@ export type Database = {
           datasheet_number?: number | null
           flow_lmin?: string | null
           id?: string
+          is_active?: boolean
           motor_type?: string | null
           pressure_bar?: string | null
           price_max?: number | null
