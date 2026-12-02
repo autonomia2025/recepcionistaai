@@ -256,7 +256,7 @@ export function findRetiredOffers(text: string, retiredSkus: Set<string>): strin
 }
 
 export const retiredNotice = (codes: string[]): string =>
-  `EQUIPO RETIRADO DEL CATÁLOGO: ${codes.join(', ')}. Ya no se ofrece. Dile al cliente que ya no está en el catálogo vigente, no des sus datos ni su ficha, y ayúdalo a elegir un equipo actual.\n\n`;
+  `EQUIPO RETIRADO DEL CATÁLOGO: ${codes.join(', ')}. Ya no se ofrece. Dile al cliente que ya no está en el catálogo vigente, no des sus datos ni su ficha, y ayúdalo a elegir un equipo actual, sin afirmar que otro modelo lo reemplaza.\n\n`;
 
 export const retiredReply = (codes: string[]): string =>
   `${codes.length > 1 ? 'Esos equipos' : 'Ese equipo'} (${codes.map(code => `*${code}*`).join(', ')}) ya no ${codes.length > 1 ? 'están' : 'está'} en nuestro catálogo vigente. Cuéntame qué necesitas lavar y te recomiendo uno actual que te sirva.`;
