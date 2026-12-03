@@ -38,6 +38,8 @@ const MONEY = [
   "vale 1,5 MM",
   "doscientas cincuenta mil",
   "veintidós millones",
+  "el precio es 31234",
+  "cuesta 980000 neto",
 ];
 
 const NOT_MONEY = [
@@ -75,6 +77,14 @@ const NOT_MONEY = [
   "manguera de 15 mm",
   "Todos los modelos trabajan a 380V",
   "salen 15 litros por minuto",
+  // product codes after a price word (codes invented for the test)
+  "el valor de la EL9988 lo ve el vendedor",
+  "¿cuánto vale la 31234?",
+  "el precio del 31234 lo ve el vendedor",
+  "sale la 31234 con 200 bar",
+  "el valor de 77001122ABC",
+  "precio de 0555.0007.2",
+  "el rango de la XQ250/15 es de 100 a 250 bar",
 ];
 
 describe("detección de montos", () => {

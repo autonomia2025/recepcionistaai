@@ -21,7 +21,8 @@ const DATA_DIR = join(import.meta.dir, ".data");
 const FIXTURES = join(DATA_DIR, "fixtures.json");
 const BASELINE = join(DATA_DIR, "baseline.json");
 const DEFAULT_CONTACTS = ["JT", "José Luis"];
-const GENERIC_FALLBACK = "Un asesor te contactará pronto";
+// The second one is the hide_prices variant, which promises no response time.
+const GENERIC_FALLBACKS = ["Un asesor te contactará pronto", "Un asesor te va a contactar."];
 const CALL_TIMEOUT_MS = 90_000;
 
 type Direction = "inbound" | "outbound";
@@ -206,7 +207,7 @@ async function replayConversation(token: string, conv: FixtureConversation, maxT
     if (status === 200) {
       if (replies.length === 0 || replies.some((r) => r.trim().length === 0)) failures.push("respuesta vacía");
       if (json.debug?.parse_fallback) failures.push("la IA devolvió JSON inválido (parse_fallback)");
-      if (replies.some((r) => r.includes(GENERIC_FALLBACK))) failures.push("salió el mensaje genérico de respaldo");
+      if (replies.some((r) => GENERIC_FALLBACKS.some((text) => r.includes(text)))) failures.push("salió el mensaje genérico de respaldo");
       const invented = catalog.size > 0 ? [...new Set(replies.flatMap((r) => findInventedCodes(r, catalog)))] : [];
       if (invented.length > 0) failures.push(`códigos que no existen en el catálogo: ${invented.join(", ")}`);
 

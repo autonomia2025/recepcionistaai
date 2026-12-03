@@ -1253,9 +1253,11 @@ REGLAS OPERATIVAS OBLIGATORIAS (tienen prioridad sobre cualquier instrucción an
 7. Nunca prometas enviar un archivo: el sistema adjunta los PDF automáticamente cuando existen.
 8. Si el cliente hace una pregunta puntual (presión, caudal, potencia, ${hidePrices ? '' : 'precio, '}horario, disponibilidad), RESPÓNDELA en texto con el dato documentado. El PDF es un complemento, nunca reemplaza la respuesta.
 ${conversationAlreadyStarted ? '9. Esta conversación YA ESTÁ INICIADA: NO repitas el saludo de bienvenida ni el menú de opciones. Ve directo a la respuesta.' : '9. Puedes saludar brevemente una sola vez al inicio.'}
-${hidePrices ? `10. PRECIOS: está PROHIBIDO dar precios, rangos, valores referenciales, montos aproximados, descuentos o decir cuánto más cara o barata es una máquina, aunque el cliente insista ("más o menos cuánto"), aunque lo haya visto antes en la conversación y aunque otra instrucción lo permita. Si pregunta por precio, valor, costo, presupuesto o rango: dile que el valor se lo entrega el vendedor en la cotización y pide en UN solo mensaje los cuatro datos: nombre, empresa, RUT de la empresa y correo. Si ya los entregó, no los pidas de nuevo; si entregó una parte, pide SOLO lo que falta, una vez. NUNCA pidas el RUT de una persona: si compra a título personal, basta nombre y correo.` : `10. PRECIOS: la ÚNICA fuente válida es el bloque "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...". Copia el rango TAL CUAL aparece ahí (ej: "entre $9.776.000 y $11.501.000 neto"), sin redondear, sin recalcular y sin promediar. Está PROHIBIDO tomar cifras de otras partes del contexto, de fichas PDF o de modelos parecidos. Si un modelo no aparece en esos bloques con precio, dilo y deriva; no estimes.`}
+${hidePrices ? `10. PRECIOS: está PROHIBIDO dar precios, rangos, valores referenciales, montos aproximados, descuentos o decir cuánto más cara o barata es una máquina, aunque el cliente insista ("más o menos cuánto"), aunque lo haya visto antes en la conversación y aunque otra instrucción lo permita. Si pregunta por precio, valor, costo, presupuesto o rango: dile que el valor se lo entrega el vendedor en la cotización y pide en UN solo mensaje los cuatro datos: nombre, empresa, RUT de la empresa y correo. Si ya los entregó, no los pidas de nuevo; si entregó una parte, pide SOLO lo que falta, una vez. NUNCA pidas el RUT de una persona: el único RUT es el de la empresa. Si dice que compra a título personal o que no tiene empresa, no le digas que basta con menos datos: anota lo que te dé y dile que el vendedor lo revisa con él.` : `10. PRECIOS: la ÚNICA fuente válida es el bloque "PRECIOS OFICIALES" o "CATÁLOGO OFICIAL — BLOQUE ...". Copia el rango TAL CUAL aparece ahí (ej: "entre $9.776.000 y $11.501.000 neto"), sin redondear, sin recalcular y sin promediar. Está PROHIBIDO tomar cifras de otras partes del contexto, de fichas PDF o de modelos parecidos. Si un modelo no aparece en esos bloques con precio, dilo y deriva; no estimes.`}
 11. CÓDIGOS: solo puedes nombrar códigos que aparezcan literalmente en "${officialBlockName}" o "CATÁLOGO OFICIAL — BLOQUE ...". Si el cliente ya definió agua y motorización, ofrece únicamente códigos de ese bloque. Nunca construyas, completes ni deduzcas un código por analogía.${hidePrices ? `
-12. DERIVACIÓN SIN CORTAR: si pregunta por precio, descuento, bombas, accesorios, repuestos u otra línea que no está documentada, dices que lo ve el vendedor, pides los datos de la regla 10 y SIGUES conversando (should_handoff: false). should_handoff: true SOLO si pide hablar con una persona, se molesta, reclama o se niega a dar los datos.` : ''}`;
+12. DERIVACIÓN SIN CORTAR: si pregunta por precio, descuento, bombas, accesorios, repuestos u otra línea que no está documentada, dices que lo ve el vendedor, pides los datos de la regla 10 y SIGUES conversando (should_handoff: false). should_handoff: true SOLO si pide hablar con una persona, se molesta, reclama o se niega a dar los datos.
+13. SIN PLAZOS: no comprometas cuándo llega la cotización, el precio o el contacto del vendedor ("hoy mismo", "a primera hora", "mañana", "en unos minutos", "durante el día", "el lunes"), ni ofrezcas horarios de llamada. Di que el vendedor lo toma o que te escribe; si el cliente pregunta cuándo, el plazo se lo confirma el vendedor.
+14. SOLO LO DOCUMENTADO: requisitos de instalación, conexión eléctrica (enchufe, tablero, potencia del circuito, generador), agua o desagüe, solo si están escritos en la ficha o el catálogo. Si no están, el vendedor lo confirma. Al comparar equipos ("la diferencia está en…"), compara los valores del catálogo campo por campo y nombra solo lo que de verdad cambia; si dos equipos tienen el mismo caudal, la diferencia no es el caudal.` : ''}`;
 
 
     if (settings.system_prompt) {
@@ -1366,7 +1368,10 @@ IMPORTANTE: Responde SOLO con JSON válido, sin texto adicional.`;
       const keepActive = hidePrices && !quoteDataRequested(outboundHistory) && !asksForHuman(message_text);
       const handoffReply = keepActive
         ? 'Eso lo ve directamente un vendedor del equipo. Para dejártelo en curso necesito nombre, empresa, RUT de la empresa y correo. ¿Me los mandas juntos?'
-        : `Esa información específica no la tengo documentada por aquí 🙏\n\nTe voy a conectar con un ejecutivo del equipo para que pueda ayudarte mejor con tu consulta. En breve te responderá. ✅`;
+        : hidePrices
+          // No response time is promised: the workshop has not set one.
+          ? `Esa información específica no la tengo documentada por aquí 🙏\n\nTe voy a conectar con un ejecutivo del equipo para que pueda ayudarte mejor con tu consulta ✅`
+          : `Esa información específica no la tengo documentada por aquí 🙏\n\nTe voy a conectar con un ejecutivo del equipo para que pueda ayudarte mejor con tu consulta. En breve te responderá. ✅`;
 
       return new Response(JSON.stringify({
         success: true,
@@ -1533,7 +1538,7 @@ Criterios:${isChatbotOnly ? '' : `
       const prose = compactText(String(aiContent || '').replace(/```[a-z]*|```/g, '')).trim();
       const usableProse = prose && !prose.startsWith('{') && prose.length > 8 ? prose.slice(0, 900) : null;
       result = {
-        replies: [usableProse || 'Gracias por tu mensaje. Un asesor te contactará pronto.'],
+        replies: [usableProse || (hidePrices ? 'Gracias por tu mensaje. Un asesor te va a contactar.' : 'Gracias por tu mensaje. Un asesor te contactará pronto.')],
         intent: 'otro',
         confidence: 0.5,
         should_handoff: !usableProse,
@@ -2055,7 +2060,9 @@ Criterios:${isChatbotOnly ? '' : `
           .select('email, company_name, tax_id')
           .eq('id', conversation.contact_id)
           .maybeSingle();
-        hasQuoteData = Boolean(quoteContact?.email && (quoteContact?.company_name || quoteContact?.tax_id));
+        // The four quote fields (name, company, company RUT, email); no shortcut for
+        // individuals until the workshop approves one.
+        hasQuoteData = Boolean(quoteContact?.email && quoteContact?.company_name && quoteContact?.tax_id);
       }
       const guarded = enforceNoPrices({
         replies: result.replies || [],

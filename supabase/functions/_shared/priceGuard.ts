@@ -44,7 +44,10 @@ const PATTERNS: RegExp[] = [
   // 850 + IVA · 980000 neto
   new RegExp(String.raw`${NUM}\s?(?:(?:\+|mas)\s?iva|(?:clp\s)?netos?)(?![a-z])`, 'g'),
   // cuesta unos 850 · precio: 7777000 · "Rango mínimo (CLP neto): 7777000"
-  new RegExp(String.raw`(?<![a-z])${PRICE_WORD}(?![a-z])(?:\s(?:minimo|maximo))?(?:\s?\([^)\d]{0,20}\))?(?:\s?[:=]|\s(?:es|son|de|del|desde|entre|unos|unas|aprox\w*\.?|aproximad\w+|referencial(?:es)?|cerca|alrededor|como|va|van|esta|estan|seria|serian|parte|parten|en|a|los|las|el|la|neto|netos))*\s?\d[\d.,]{0,20}(?<![.,])(?![\d]|[.,]\d|[a-z/\-]{0,12}\d|\))${NOT_UNIT}(?:\s(?:a|y|-)\s\d[\d.,]{0,20}(?<![.,])${NOT_UNIT})?`, 'g'),
+  // A product code is not an amount: "el valor de la EL9988" (digits glued to
+  // letters, "77001122ABC"), "el precio del 31234" (an article right before the
+  // number) or "0555.0007.2" (an amount never starts with 0).
+  new RegExp(String.raw`(?<![a-z])${PRICE_WORD}(?![a-z])(?:\s(?:minimo|maximo))?(?:\s?\([^)\d]{0,20}\))?(?:\s?[:=]|\s(?:es|son|de|del|desde|entre|unos|unas|aprox\w*\.?|aproximad\w+|referencial(?:es)?|cerca|alrededor|como|va|van|esta|estan|seria|serian|parte|parten|en|a|los|las|el|la|neto|netos))*\s?(?<![a-z])(?<!(?<![a-z])(?:el|la|del|al)\s)(?!0\d)\d[\d.,]{0,20}(?<![.,])(?![\d]|[.,]\d|[a-z/\-]{0,12}\d|\)|(?!mil|mm|clp|usd|uf|lucas?|neto)[a-z]{2})${NOT_UNIT}(?:\s(?:a|y|-)\s\d[\d.,]{0,20}(?<![.,])${NOT_UNIT})?`, 'g'),
   // 10% de descuento · 20% más barata · sale la mitad
   new RegExp(String.raw`(?<!\d)\d{1,3}\s?%\s(?:de\s)?(?:descuento|dcto|rebaja)|(?<!\d)\d{1,3}\s?%\smas\s(?:car|barat|economic)\w*|descuento\s(?:de|del)\s(?<!\d)\d{1,3}\s?%`, 'g'),
 ]
