@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  asksForHuman, asksForPrice, containsPrice, enforceNoPrices, findPrices, PRICE_DEFERRED, PRICE_REDACTED,
+  asksForHuman, asksForPrice, containsPrice, enforceNoPrices, findPrices, onlyCompanyRut, PRICE_DEFERRED, PRICE_REDACTED,
   QUOTE_DATA_REMINDER, QUOTE_DATA_REQUEST, redactPrices, stripPrices,
 } from "../../supabase/functions/_shared/priceGuard.ts";
 import { formatCatalogLine, formatCatalogLineWithoutPrice } from "../../supabase/functions/_shared/catalog.ts";
@@ -203,5 +203,32 @@ describe("respuesta al cliente", () => {
     const out = run([`Hola. ${text}. ¿Te sirve?`, `A) *SOC250/15ACB* — ${text}`], "cuánto vale?");
     expect(out.replies.some(containsPrice)).toBe(false);
     expect(out.replies.length).toBeGreaterThan(0);
+  });
+});
+
+describe("solo el RUT de la empresa", () => {
+  it("sin empresa en la frase, pide los cuatro datos", () => {
+    const reply = "No hay problema. Para dejar la cotización en curso, pásame igual tu nombre completo, RUT y un correo electrónico. Con eso el especialista te contacta.";
+    expect(onlyCompanyRut(reply)).toBe(`No hay problema. ${QUOTE_DATA_REMINDER} Con eso el especialista te contacta.`);
+  });
+  it("con empresa en la frase, aclara de quién es el RUT", () => {
+    expect(onlyCompanyRut("Necesito tu nombre, empresa, RUT y correo.")).toBe("Necesito tu nombre, empresa, RUT de la empresa y correo.");
+    expect(onlyCompanyRut("¿Me pasas el nombre de tu empresa y tu RUT?")).toBe("¿Me pasas el nombre de tu empresa y el RUT de la empresa?");
+  });
+  it("no toca lo que ya está bien ni lo que no es un pedido", () => {
+    for (const text of [
+      "Necesito nombre, empresa, RUT de la empresa y correo.",
+      "Mándame el RUT de tu empresa y tu correo.",
+      "Empresa: Hidro Prueba SpA · RUT 76.111.222-3",
+      "Ya tengo tu RUT anotado, gracias.",
+      "Te dejo la ficha de la XQ250/15.",
+    ]) expect(onlyCompanyRut(text)).toBe(text);
+  });
+  it("un solo pedido aunque lo repita", () => {
+    expect(onlyCompanyRut("Pásame tu RUT. Y mándame tu RUT y correo.")).toBe(QUOTE_DATA_REMINDER);
+  });
+  it("enforceNoPrices lo aplica", () => {
+    const { replies } = enforceNoPrices({ replies: ["Dame tu nombre, RUT y correo."], customerMessage: "es para mí, no tengo empresa", outboundHistory: [], hasQuoteData: false });
+    expect(replies).toEqual([QUOTE_DATA_REMINDER]);
   });
 });

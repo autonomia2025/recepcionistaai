@@ -186,6 +186,30 @@ export function stripPrices(reply: string): { text: string; removed: string[] } 
   return containsPrice(text) ? { text: '', removed } : { text, removed }
 }
 
+// The only RUT the bot asks for is the company's. A request for "tu RUT" or a
+// bare "RUT" names the company; without the word "empresa" in the sentence the
+// whole sentence becomes the standard four-field request.
+const RUT_REQUEST_RE = /\b(?:pasa|pasame|manda|mandame|envia|enviame|dame|necesito|necesitaria|indica|indicame|comparte|comparteme|confirma|confirmame|requiero|falta|faltaria|me\s+(?:das|pasas|mandas|envias|confirmas|indicas|compartes))\b/
+const RUT_NOT_COMPANY_RE = /\b(?:(tu|su)\s+)?RUT\b(?:\s+personal\b)?(?!\s+(?:de\s+(?:la|tu|su)\s+)?(?:empresa|compañ[ií]a|sociedad))/gi
+const COMPANY_RUT_RE = /\brut\s+(?:de\s+(?:la|tu|su)\s+)?(?:empresa|compania|sociedad)\b/
+
+export function onlyCompanyRut(reply: string): string {
+  let asked = false
+  const out = reply.split(SENTENCE_SPLIT_RE).map((part) => {
+    const text = plain(part)
+    if (!/\brut\b/.test(text) || !RUT_REQUEST_RE.test(text)) return part
+    const bare = text.replace(new RegExp(COMPANY_RUT_RE.source, 'g'), '')
+    if (!/\brut\b/.test(bare)) return part
+    if (!/\bempresa\b/.test(text)) {
+      if (asked) return ''
+      asked = true
+      return QUOTE_DATA_REMINDER
+    }
+    return part.replace(RUT_NOT_COMPANY_RE, (_match, pronoun) => (pronoun ? 'el RUT de la empresa' : 'RUT de la empresa'))
+  }).join('')
+  return out === reply ? reply : out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 export interface NoPriceInput {
   replies: string[]
   customerMessage: string
@@ -196,7 +220,7 @@ export interface NoPriceInput {
 export function enforceNoPrices(input: NoPriceInput): { replies: string[]; removed: string[]; added: boolean } {
   const removed: string[] = []
   const replies = input.replies.map((reply) => {
-    const result = stripPrices(reply)
+    const result = stripPrices(onlyCompanyRut(reply))
     removed.push(...result.removed)
     return result.text
   }).filter((reply) => reply.trim().length > 0)
